@@ -1,5 +1,13 @@
 import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, type Auth } from 'firebase/auth';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithEmailAndPassword as firebaseSignIn,
+  createUserWithEmailAndPassword as firebaseSignUp,
+  updateProfile,
+  type Auth,
+} from 'firebase/auth';
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -17,10 +25,20 @@ const googleProvider = new GoogleAuthProvider();
 export async function signInWithGoogle() {
   const result = await signInWithPopup(auth, googleProvider);
   const idToken = await result.user.getIdToken();
-  return {
-    idToken,
-    user: result.user,
-  };
+  return { idToken, user: result.user };
+}
+
+export async function signInWithEmail(email: string, password: string) {
+  const result = await firebaseSignIn(auth, email, password);
+  const idToken = await result.user.getIdToken();
+  return { idToken, user: result.user };
+}
+
+export async function signUpWithEmail(email: string, password: string, fullName: string) {
+  const result = await firebaseSignUp(auth, email, password);
+  await updateProfile(result.user, { displayName: fullName });
+  const idToken = await result.user.getIdToken();
+  return { idToken, user: result.user };
 }
 
 export { app, auth };

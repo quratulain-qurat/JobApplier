@@ -6,17 +6,37 @@ import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { Mail, Lock, Globe, Briefcase, Sparkles, ArrowRight, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { createClient } from '@/lib/supabase/client';
-import { signInWithGoogle } from '@/lib/firebase';
+import { signInWithGoogle, signInWithEmail, signUpWithEmail } from '@/lib/firebase';
 
 export default function LoginPage() {
   const router = useRouter();
-  const supabase = createClient();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+
+  /**
+   * Call the session API which sets Supabase cookies server-side.
+   * The client just needs to hard-redirect afterwards.
+   */
+  const establishSupabaseSession = async (
+    sessionEmail: string,
+    fullName?: string,
+    createProfile?: boolean
+  ) => {
+    const res = await fetch('/api/auth/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: sessionEmail, fullName, createProfile }),
+    });
+
+    const data = await res.json();
+
+    if (!res.ok) {
+      throw new Error(data.error || 'Failed to create session');
+    }
+  };
 
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -28,20 +48,37 @@ export default function LoginPage() {
 
     setIsLoading(true);
     try {
-      const { error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
-
-      if (error) {
-        toast.error(error.message);
-        return;
+      // Authenticate with Firebase first
+      try {
+        await signInWithEmail(email, password);
+      } catch (firebaseErr: unknown) {
+        const fbMsg = firebaseErr instanceof Error ? firebaseErr.message : '';
+        // If user doesn't exist in Firebase yet (migrating from Supabase-only),
+        // create them in Firebase and retry
+        if (fbMsg.includes('auth/user-not-found') || fbMsg.includes('auth/invalid-credential')) {
+          try {
+            await signUpWithEmail(email, password, email.split('@')[0]);
+          } catch {
+            // If signup also fails (e.g. email already exists but wrong password), re-throw original
+            throw firebaseErr;
+          }
+        } else {
+          throw firebaseErr;
+        }
       }
+
+      // Then establish Supabase session via our server API
+      await establishSupabaseSession(email);
 
       toast.success('Welcome back!');
       window.location.href = '/dashboard';
-    } catch {
-      toast.error('An unexpected error occurred');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'An unexpected error occurred';
+      if (message.includes('auth/invalid-credential') || message.includes('auth/wrong-password') || message.includes('auth/user-not-found')) {
+        toast.error('Invalid email or password');
+      } else {
+        toast.error(message);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -51,40 +88,14 @@ export default function LoginPage() {
     setIsGoogleLoading(true);
     try {
       // Use Firebase Google Auth popup
-      const { idToken, user: firebaseUser } = await signInWithGoogle();
+      const { user: firebaseUser } = await signInWithGoogle();
 
-      // Send to our API to create/find user in Supabase and get session token
-      const res = await fetch('/api/auth/google', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          idToken,
-          email: firebaseUser.email,
-          fullName: firebaseUser.displayName || firebaseUser.email,
-        }),
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        toast.error(data.error || 'Google sign-in failed');
-        setIsGoogleLoading(false);
-        return;
-      }
-
-      // Use the token_hash to verify OTP and establish session
-      if (data.token_hash) {
-        const { error: verifyError } = await supabase.auth.verifyOtp({
-          type: 'magiclink',
-          token_hash: data.token_hash,
-        });
-
-        if (verifyError) {
-          toast.error(verifyError.message);
-          setIsGoogleLoading(false);
-          return;
-        }
-      }
+      // Establish Supabase session
+      await establishSupabaseSession(
+        firebaseUser.email!,
+        firebaseUser.displayName || firebaseUser.email!,
+        true
+      );
 
       toast.success('Welcome!');
       window.location.href = '/dashboard';
