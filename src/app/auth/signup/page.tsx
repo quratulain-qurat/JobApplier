@@ -2,12 +2,15 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Mail, Lock, Globe, Briefcase, User, Loader2, CheckCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { createClient } from '@/lib/supabase/client';
+import { signInWithGoogle } from '@/lib/firebase';
 
 export default function SignupPage() {
+  const router = useRouter();
   const supabase = createClient();
 
   const [fullName, setFullName] = useState('');
@@ -38,23 +41,33 @@ export default function SignupPage() {
 
     setIsLoading(true);
     try {
-      const { error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          data: {
-            full_name: fullName,
-          },
-          emailRedirectTo: `${window.location.origin}/auth/callback`,
-        },
+      // Use our API endpoint that creates the user with admin client (auto-confirms)
+      const res = await fetch('/api/auth/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, fullName }),
       });
 
-      if (error) {
-        toast.error(error.message);
+      const data = await res.json();
+
+      if (!res.ok) {
+        toast.error(data.error || 'Signup failed');
         return;
       }
 
-      setIsSignupComplete(true);
+      // Now sign in with the newly created credentials
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+
+      if (signInError) {
+        toast.error(signInError.message);
+        return;
+      }
+
+      toast.success('Account created successfully!');
+      window.location.href = '/onboarding';
     } catch {
       toast.error('An unexpected error occurred');
     } finally {
@@ -65,19 +78,49 @@ export default function SignupPage() {
   const handleGoogleSignup = async () => {
     setIsGoogleLoading(true);
     try {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: `${window.location.origin}/auth/callback`,
-        },
+      // Use Firebase Google Auth popup
+      const { idToken, user: firebaseUser } = await signInWithGoogle();
+
+      // Send to our API to create/find user in Supabase and get session token
+      const res = await fetch('/api/auth/google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          idToken,
+          email: firebaseUser.email,
+          fullName: firebaseUser.displayName || firebaseUser.email,
+        }),
       });
 
-      if (error) {
-        toast.error(error.message);
+      const data = await res.json();
+
+      if (!res.ok) {
+        toast.error(data.error || 'Google sign-in failed');
         setIsGoogleLoading(false);
+        return;
       }
-    } catch {
-      toast.error('An unexpected error occurred');
+
+      // Use the token_hash to verify OTP and establish session
+      if (data.token_hash) {
+        const { error: verifyError } = await supabase.auth.verifyOtp({
+          type: 'magiclink',
+          token_hash: data.token_hash,
+        });
+
+        if (verifyError) {
+          toast.error(verifyError.message);
+          setIsGoogleLoading(false);
+          return;
+        }
+      }
+
+      toast.success('Welcome!');
+      window.location.href = '/dashboard';
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'An unexpected error occurred';
+      if (!message.includes('popup-closed-by-user') && !message.includes('cancelled')) {
+        toast.error(message);
+      }
       setIsGoogleLoading(false);
     }
   };

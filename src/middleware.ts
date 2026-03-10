@@ -32,10 +32,22 @@ export async function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
 
   // Public routes that don't require authentication
-  const isPublicRoute =
-    pathname === '/' ||
-    pathname.startsWith('/login') ||
-    pathname.startsWith('/auth');
+  const publicPaths = [
+    '/',
+    '/login',
+    '/auth',
+    '/documentation',
+    '/api-reference',
+    '/support',
+    '/status',
+    '/privacy-policy',
+    '/terms-of-service',
+    '/cookie-policy',
+  ];
+
+  const isPublicRoute = publicPaths.some(
+    (p) => pathname === p || pathname.startsWith(p + '/')
+  );
 
   // Redirect unauthenticated users to login (except public routes)
   if (!user && !isPublicRoute) {

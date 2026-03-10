@@ -7,6 +7,7 @@ import { motion } from 'framer-motion';
 import { Mail, Lock, Globe, Briefcase, Sparkles, ArrowRight, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { createClient } from '@/lib/supabase/client';
+import { signInWithGoogle } from '@/lib/firebase';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -38,8 +39,7 @@ export default function LoginPage() {
       }
 
       toast.success('Welcome back!');
-      router.push('/dashboard');
-      router.refresh();
+      window.location.href = '/dashboard';
     } catch {
       toast.error('An unexpected error occurred');
     } finally {
@@ -50,19 +50,50 @@ export default function LoginPage() {
   const handleGoogleLogin = async () => {
     setIsGoogleLoading(true);
     try {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: `${window.location.origin}/auth/callback`,
-        },
+      // Use Firebase Google Auth popup
+      const { idToken, user: firebaseUser } = await signInWithGoogle();
+
+      // Send to our API to create/find user in Supabase and get session token
+      const res = await fetch('/api/auth/google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          idToken,
+          email: firebaseUser.email,
+          fullName: firebaseUser.displayName || firebaseUser.email,
+        }),
       });
 
-      if (error) {
-        toast.error(error.message);
+      const data = await res.json();
+
+      if (!res.ok) {
+        toast.error(data.error || 'Google sign-in failed');
         setIsGoogleLoading(false);
+        return;
       }
-    } catch {
-      toast.error('An unexpected error occurred');
+
+      // Use the token_hash to verify OTP and establish session
+      if (data.token_hash) {
+        const { error: verifyError } = await supabase.auth.verifyOtp({
+          type: 'magiclink',
+          token_hash: data.token_hash,
+        });
+
+        if (verifyError) {
+          toast.error(verifyError.message);
+          setIsGoogleLoading(false);
+          return;
+        }
+      }
+
+      toast.success('Welcome!');
+      window.location.href = '/dashboard';
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'An unexpected error occurred';
+      // Don't show error for user-cancelled popup
+      if (!message.includes('popup-closed-by-user') && !message.includes('cancelled')) {
+        toast.error(message);
+      }
       setIsGoogleLoading(false);
     }
   };

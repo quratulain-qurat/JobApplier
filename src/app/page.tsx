@@ -634,34 +634,42 @@ export default function LandingPage() {
                 Product
               </h4>
               <ul className="space-y-3">
-                {['Features', 'Pricing', 'How It Works', 'Changelog'].map(
-                  (item) => (
-                    <li key={item}>
-                      <a
-                        href="#"
-                        className="text-sm text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
-                      >
-                        {item}
-                      </a>
-                    </li>
-                  )
-                )}
+                {[
+                  { label: 'Features', href: '#features' },
+                  { label: 'How It Works', href: '#how-it-works' },
+                  { label: 'Get Started', href: '/auth/signup' },
+                  { label: 'Sign In', href: '/auth/login' },
+                ].map((item) => (
+                  <li key={item.label}>
+                    <a
+                      href={item.href}
+                      className="text-sm text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
+                    >
+                      {item.label}
+                    </a>
+                  </li>
+                ))}
               </ul>
             </div>
 
-            {/* Company links */}
+            {/* Resources links */}
             <div>
               <h4 className="text-sm font-semibold text-gray-900 dark:text-white mb-4">
-                Company
+                Resources
               </h4>
               <ul className="space-y-3">
-                {['About', 'Blog', 'Careers', 'Contact'].map((item) => (
-                  <li key={item}>
+                {[
+                  { label: 'Documentation', href: '/documentation' },
+                  { label: 'API Reference', href: '/api-reference' },
+                  { label: 'Support', href: '/support' },
+                  { label: 'Status', href: '/status' },
+                ].map((item) => (
+                  <li key={item.label}>
                     <a
-                      href="#"
+                      href={item.href}
                       className="text-sm text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
                     >
-                      {item}
+                      {item.label}
                     </a>
                   </li>
                 ))}
@@ -674,18 +682,20 @@ export default function LandingPage() {
                 Legal
               </h4>
               <ul className="space-y-3">
-                {['Privacy Policy', 'Terms of Service', 'Cookie Policy'].map(
-                  (item) => (
-                    <li key={item}>
-                      <a
-                        href="#"
-                        className="text-sm text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
-                      >
-                        {item}
-                      </a>
-                    </li>
-                  )
-                )}
+                {[
+                  { label: 'Privacy Policy', href: '/privacy-policy' },
+                  { label: 'Terms of Service', href: '/terms-of-service' },
+                  { label: 'Cookie Policy', href: '/cookie-policy' },
+                ].map((item) => (
+                  <li key={item.label}>
+                    <a
+                      href={item.href}
+                      className="text-sm text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
+                    >
+                      {item.label}
+                    </a>
+                  </li>
+                ))}
               </ul>
             </div>
           </div>
@@ -697,21 +707,27 @@ export default function LandingPage() {
             </p>
             <div className="flex items-center gap-4">
               <a
-                href="#"
+                href="https://twitter.com/jobapplier"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
                 aria-label="Twitter"
               >
                 <Twitter className="w-5 h-5" />
               </a>
               <a
-                href="#"
+                href="https://github.com/jobapplier"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
                 aria-label="GitHub"
               >
                 <Github className="w-5 h-5" />
               </a>
               <a
-                href="#"
+                href="https://linkedin.com/company/jobapplier"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
                 aria-label="LinkedIn"
               >
