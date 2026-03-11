@@ -28,7 +28,7 @@ import {
   Building2,
 } from 'lucide-react';
 import { cn, truncate } from '@/lib/utils';
-import type { Job, WorkPreference, JobSource, Resume } from '@/types';
+import type { Job, WorkPreference, JobSource, Resume, Profile } from '@/types';
 
 /* -------------------------------------------------------------------------- */
 /*  Filter types                                                              */
@@ -230,12 +230,16 @@ function ApplyHelperPanel({
   resume,
   onClose,
   onDownloadResume,
+  onConfirmApplied,
+  isSubmitting,
 }: {
   job: Job;
-  profile: NonNullable<ReturnType<typeof useAppStore>['profile']>;
+  profile: Profile;
   resume: Resume | null;
   onClose: () => void;
   onDownloadResume: () => void;
+  onConfirmApplied: () => void;
+  isSubmitting: boolean;
 }) {
   return (
     <motion.div
@@ -401,6 +405,31 @@ function ApplyHelperPanel({
               </p>
             )}
           </section>
+
+          {/* Confirm applied */}
+          <section className="pt-2 border-t border-gray-200 dark:border-white/10">
+            <p className="text-[11px] text-gray-400 mb-3 text-center">
+              After you&apos;ve submitted your application on the job site, click below to record it.
+            </p>
+            <button
+              onClick={onConfirmApplied}
+              disabled={isSubmitting || !!job.applied_at}
+              className={cn(
+                'w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all',
+                job.applied_at
+                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400 cursor-default'
+                  : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+              )}
+            >
+              {isSubmitting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : job.applied_at ? (
+                <><Check className="w-4 h-4" /> Already Applied</>
+              ) : (
+                <><Check className="w-4 h-4" /> I&apos;ve Submitted My Application</>
+              )}
+            </button>
+          </section>
         </div>
       </motion.div>
     </motion.div>
@@ -474,7 +503,7 @@ export default function JobMatchesPage() {
     loadExistingJobs();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /* -- Load base resume ---------------------------------------------------- */
+  /* -- Load latest resume from resume builder ------------------------------ */
   useEffect(() => {
     async function loadResume() {
       try {
@@ -484,7 +513,7 @@ export default function JobMatchesPage() {
           .from('resumes')
           .select('*')
           .eq('user_id', user.id)
-          .eq('is_base', true)
+          .order('updated_at', { ascending: false })
           .limit(1);
         if (data && data.length > 0) setBaseResume(data[0] as Resume);
       } catch { /* ignore */ }
@@ -591,10 +620,8 @@ export default function JobMatchesPage() {
     }
   };
 
-  /* -- Apply to job -------------------------------------------------------- */
-  const handleApply = async (job: Job) => {
-    if (applyingIds.has(job.id)) return;
-
+  /* -- Apply to job (opens panel + job URL, does NOT record yet) ----------- */
+  const handleApply = (job: Job) => {
     // Show the helper panel with profile details
     setSelectedJob(job);
 
@@ -602,6 +629,11 @@ export default function JobMatchesPage() {
     if (job.job_url) {
       window.open(job.job_url, '_blank', 'noopener,noreferrer');
     }
+  };
+
+  /* -- Confirm application submitted --------------------------------------- */
+  const handleConfirmApplied = async (job: Job) => {
+    if (applyingIds.has(job.id)) return;
 
     setApplyingIds((prev) => new Set(prev).add(job.id));
 
@@ -617,7 +649,11 @@ export default function JobMatchesPage() {
         .eq('job_id', job.id)
         .maybeSingle();
 
-      if (existing) return;
+      if (existing) {
+        toast.success('Already recorded');
+        setSelectedJob(null);
+        return;
+      }
 
       const { error } = await supabase.from('applications').insert({
         user_id: user.id,
@@ -629,12 +665,13 @@ export default function JobMatchesPage() {
 
       if (!error) {
         updateJob(job.id, { applied_at: new Date().toISOString() });
-        toast.success(`Applied to ${job.title}`);
+        toast.success(`Marked as applied: ${job.title}`);
+        setSelectedJob(null);
       } else {
         toast.error('Failed to record application');
       }
     } catch (err) {
-      console.error('Error applying:', err);
+      console.error('Error recording application:', err);
     } finally {
       setApplyingIds((prev) => {
         const next = new Set(prev);
@@ -1014,6 +1051,8 @@ export default function JobMatchesPage() {
             resume={baseResume}
             onClose={() => setSelectedJob(null)}
             onDownloadResume={handleDownloadResume}
+            onConfirmApplied={() => handleConfirmApplied(selectedJob)}
+            isSubmitting={applyingIds.has(selectedJob.id)}
           />
         )}
       </AnimatePresence>
