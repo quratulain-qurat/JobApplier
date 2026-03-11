@@ -242,6 +242,7 @@ class QueryBuilder {
 
     // Split filters into Firestore-compatible and in-memory
     const memoryFilters: ((data: Record<string, unknown>) => boolean)[] = [];
+    let hasWhereConstraint = false;
 
     for (const [field, value] of this._filters) {
       if (field.startsWith('__gte__')) {
@@ -254,11 +255,25 @@ class QueryBuilder {
         const f = field.replace('__in__', '');
         memoryFilters.push((d) => (value as unknown[]).includes(d[f]));
       } else {
-        constraints.push(where(field, '==', value));
+        // Firestore supports only ONE equality where() without composite
+        // indexes in many cases. To keep things simple, push only the first
+        // equality into Firestore and do the rest in-memory.
+        if (!hasWhereConstraint) {
+          constraints.push(where(field, '==', value));
+          hasWhereConstraint = true;
+        } else {
+          // Additional equality filters run in-memory
+          memoryFilters.push((d) => d[field] === value);
+        }
       }
     }
 
-    if (this._orderField) {
+    // Firestore requires a composite index for where + orderBy on different
+    // fields.  To avoid needing manually-created indexes we do the ordering
+    // in-memory whenever there's also a where filter.
+    const doOrderInMemory = hasWhereConstraint && !!this._orderField;
+
+    if (this._orderField && !doOrderInMemory) {
       constraints.push(orderBy(this._orderField, this._orderAsc ? 'asc' : 'desc'));
     }
 
@@ -274,6 +289,17 @@ class QueryBuilder {
     // Apply in-memory filters
     for (const filter of memoryFilters) {
       results = results.filter(filter);
+    }
+
+    // Apply in-memory ordering when we couldn't use Firestore orderBy
+    if (doOrderInMemory && this._orderField) {
+      const field = this._orderField;
+      const asc = this._orderAsc;
+      results.sort((a, b) => {
+        const va = (a[field] ?? '') as string;
+        const vb = (b[field] ?? '') as string;
+        return asc ? va.localeCompare(vb) : vb.localeCompare(va);
+      });
     }
 
     if (this._limitCount && memoryFilters.length > 0) {

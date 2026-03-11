@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useAppStore } from '@/lib/store';
 import { motion, AnimatePresence } from 'framer-motion';
+import toast from 'react-hot-toast';
 import {
   Search,
   MapPin,
@@ -368,12 +369,16 @@ export default function JobMatchesPage() {
       const { error } = await supabase.from('applications').insert({
         user_id: user.id,
         job_id: job.id,
-        status: 'saved',
-        timeline: [{ date: new Date().toISOString(), status: 'saved', note: 'Job added to applications' }],
+        status: 'applied',
+        applied_at: new Date().toISOString(),
+        timeline: [{ date: new Date().toISOString(), status: 'applied', note: 'Applied to job' }],
       });
 
       if (!error) {
         updateJob(job.id, { applied_at: new Date().toISOString() });
+        toast.success(`Applied to ${job.title}`);
+      } else {
+        toast.error('Failed to apply');
       }
     } catch (err) {
       console.error('Error applying:', err);

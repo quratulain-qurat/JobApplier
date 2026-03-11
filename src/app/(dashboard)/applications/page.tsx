@@ -421,7 +421,7 @@ export default function ApplicationsPage() {
     } finally {
       setLoading(false);
     }
-  }, [supabase]);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     loadApplications();
