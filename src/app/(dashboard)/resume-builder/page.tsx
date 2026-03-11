@@ -346,7 +346,7 @@ export default function ResumeBuilderPage() {
     } finally {
       setLoadingResumes(false);
     }
-  }, [supabase]);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     fetchResumes();

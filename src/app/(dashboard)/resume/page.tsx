@@ -4,7 +4,6 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   FileText,
-  Sparkles,
   Download,
   Save,
   Loader2,
@@ -12,10 +11,6 @@ import {
   Trash2,
   ChevronDown,
   ChevronUp,
-  Target,
-  CheckCircle2,
-  AlertTriangle,
-  Lightbulb,
   X,
   FileDown,
   GraduationCap,
@@ -32,7 +27,6 @@ import { createClient } from '@/lib/supabase/client';
 import { useAppStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import type { Resume, Profile } from '@/lib/types';
-import type { GeneratedResume, ATSScore } from '@/lib/openai';
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -119,53 +113,6 @@ const sectionVariants = {
 };
 
 /* ------------------------------------------------------------------ */
-/*  Score Ring Component                                               */
-/* ------------------------------------------------------------------ */
-
-function ScoreRing({ score, size = 120 }: { score: number; size?: number }) {
-  const strokeWidth = 8;
-  const radius = (size - strokeWidth) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (score / 100) * circumference;
-  const color =
-    score >= 80 ? 'text-green-500' : score >= 60 ? 'text-yellow-500' : 'text-red-500';
-
-  return (
-    <div className="relative inline-flex items-center justify-center" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="-rotate-90">
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={strokeWidth}
-          className="text-gray-200 dark:text-white/10"
-        />
-        <motion.circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={strokeWidth}
-          strokeLinecap="round"
-          className={color}
-          initial={{ strokeDashoffset: circumference }}
-          animate={{ strokeDashoffset: offset }}
-          transition={{ duration: 1, ease: 'easeOut' }}
-          strokeDasharray={circumference}
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className={cn('text-2xl font-bold', color)}>{score}</span>
-        <span className="text-xs text-gray-500 dark:text-gray-400">/ 100</span>
-      </div>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 /*  Main Page Component                                                */
 /* ------------------------------------------------------------------ */
 
@@ -193,21 +140,11 @@ export default function ResumeBuilderPage() {
     certifications: true,
   });
 
-  // Job description for AI
-  const [jobDescription, setJobDescription] = useState('');
-  const [showJobDesc, setShowJobDesc] = useState(false);
-
   // Loading states
   const [loading, setLoading] = useState(true);
-  const [generating, setGenerating] = useState(false);
-  const [scoring, setScoring] = useState(false);
   const [saving, setSaving] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportingDocx, setExportingDocx] = useState(false);
-
-  // Score
-  const [scoreResult, setScoreResult] = useState<ATSScore | null>(null);
-  const [showScorePanel, setShowScorePanel] = useState(false);
 
   // Mobile view toggle
   const [mobileView, setMobileView] = useState<'editor' | 'preview'>('editor');
@@ -284,7 +221,6 @@ export default function ResumeBuilderPage() {
         certifications: content.certifications || [],
       });
     }
-    setScoreResult(null);
   };
 
   /* ---------------------------------------------------------------- */
@@ -301,7 +237,7 @@ export default function ResumeBuilderPage() {
         user_id: user.id,
         title: resumeTitle,
         content: resumeData as unknown as Record<string, unknown>,
-        ats_score: scoreResult?.score ?? null,
+        ats_score: null,
         updated_at: new Date().toISOString(),
       };
 
@@ -328,83 +264,6 @@ export default function ResumeBuilderPage() {
       toast.error('Failed to save resume');
     } finally {
       setSaving(false);
-    }
-  };
-
-  /* ---------------------------------------------------------------- */
-  /*  Generate with AI                                                 */
-  /* ---------------------------------------------------------------- */
-
-  const handleGenerate = async () => {
-    setGenerating(true);
-    try {
-      const res = await fetch('/api/resume/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jobDescription: jobDescription || undefined }),
-      });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || 'Generation failed');
-      }
-      const generated: GeneratedResume = await res.json();
-      setResumeData({
-        summary: generated.summary || '',
-        skills: generated.skills || [],
-        experience: (generated.experience || []).map((exp) => ({
-          title: exp.title,
-          company: exp.company,
-          startDate: exp.startDate,
-          endDate: exp.endDate || '',
-          bullets: exp.bullets || [],
-        })),
-        education: (generated.education || []).map((edu) => ({
-          degree: edu.degree,
-          institution: edu.institution,
-          graduationDate: edu.graduationDate || '',
-        })),
-        certifications: resumeData.certifications,
-      });
-      toast.success('Resume generated with AI');
-    } catch (err: unknown) {
-      console.error(err);
-      toast.error(err instanceof Error ? err.message : 'Failed to generate resume');
-    } finally {
-      setGenerating(false);
-    }
-  };
-
-  /* ---------------------------------------------------------------- */
-  /*  Score resume                                                     */
-  /* ---------------------------------------------------------------- */
-
-  const handleScore = async () => {
-    if (!jobDescription.trim()) {
-      toast.error('Please enter a job description to score against');
-      setShowJobDesc(true);
-      return;
-    }
-    setScoring(true);
-    try {
-      const resumeContent = resumeDataToText(resumeData, profile);
-      const res = await fetch('/api/resume/score', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ resumeContent, jobDescription }),
-      });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || 'Scoring failed');
-      }
-      const result: ATSScore = await res.json();
-      setScoreResult(result);
-      setShowScorePanel(true);
-      toast.success(`ATS Score: ${result.score}/100`);
-    } catch (err: unknown) {
-      console.error(err);
-      toast.error(err instanceof Error ? err.message : 'Failed to score resume');
-    } finally {
-      setScoring(false);
     }
   };
 
@@ -816,7 +675,6 @@ export default function ResumeBuilderPage() {
   const handleNewResume = () => {
     setActiveResumeId(null);
     setResumeTitle('Untitled Resume');
-    setScoreResult(null);
     if (profile) {
       setResumeData({
         summary: '',
@@ -922,32 +780,6 @@ export default function ResumeBuilderPage() {
           {/* Action buttons */}
           <div className="flex items-center gap-2 flex-wrap">
             <button
-              onClick={() => setShowJobDesc(!showJobDesc)}
-              className={cn(
-                'btn-ghost text-xs flex items-center gap-1.5',
-                showJobDesc && 'bg-primary-500/10 text-primary-600 dark:text-primary-400'
-              )}
-            >
-              <Target className="w-3.5 h-3.5" />
-              Job Description
-            </button>
-            <button
-              onClick={handleGenerate}
-              disabled={generating}
-              className="btn-primary text-xs flex items-center gap-1.5"
-            >
-              {generating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-              {generating ? 'Generating...' : 'Generate with AI'}
-            </button>
-            <button
-              onClick={handleScore}
-              disabled={scoring}
-              className="btn-ghost text-xs flex items-center gap-1.5 border border-gray-200 dark:border-white/10"
-            >
-              {scoring ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Target className="w-3.5 h-3.5" />}
-              {scoring ? 'Scoring...' : 'Score Resume'}
-            </button>
-            <button
               onClick={handleSave}
               disabled={saving}
               className="btn-ghost text-xs flex items-center gap-1.5 border border-gray-200 dark:border-white/10"
@@ -984,31 +816,6 @@ export default function ResumeBuilderPage() {
           </div>
         </div>
 
-        {/* Job Description input */}
-        <AnimatePresence>
-          {showJobDesc && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="overflow-hidden"
-            >
-              <div className="mt-3 pt-3 border-t border-gray-200 dark:border-white/10">
-                <label className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1 block">
-                  Target Job Description (for AI generation & scoring)
-                </label>
-                <textarea
-                  value={jobDescription}
-                  onChange={(e) => setJobDescription(e.target.value)}
-                  placeholder="Paste the job description here to tailor your resume..."
-                  rows={4}
-                  className="input-field text-sm resize-none"
-                />
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
       </motion.div>
 
       {/* Main split pane */}
@@ -1506,89 +1313,12 @@ export default function ResumeBuilderPage() {
                   <div className="flex flex-col items-center justify-center py-20 text-gray-400">
                     <FileText className="w-12 h-12 mb-3 opacity-40" />
                     <p className="text-sm">Start editing to see your resume preview</p>
-                    <p className="text-xs mt-1">or use &quot;Generate with AI&quot; to get started</p>
+                    <p className="text-xs mt-1">Fill in sections on the left to build your resume</p>
                   </div>
                 )}
             </div>
           </div>
 
-          {/* ATS Score Panel */}
-          <AnimatePresence>
-            {showScorePanel && scoreResult && (
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 20 }}
-                className="glass-card p-5"
-              >
-                <div className="flex items-start justify-between mb-4">
-                  <h3 className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2">
-                    <Target className="w-4 h-4 text-primary-500" />
-                    ATS Compatibility Score
-                  </h3>
-                  <button
-                    onClick={() => setShowScorePanel(false)}
-                    className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="flex flex-col sm:flex-row items-center gap-6">
-                  <ScoreRing score={scoreResult.score} />
-                  <div className="flex-1 space-y-3 min-w-0">
-                    {/* Feedback */}
-                    {scoreResult.feedback.length > 0 && (
-                      <div>
-                        <h4 className="text-xs font-semibold text-green-600 dark:text-green-400 flex items-center gap-1 mb-1">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          Strengths
-                        </h4>
-                        <ul className="space-y-0.5">
-                          {scoreResult.feedback.slice(0, 3).map((f, i) => (
-                            <li key={i} className="text-xs text-gray-600 dark:text-gray-400">{f}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                    {/* Missing Keywords */}
-                    {scoreResult.missingKeywords.length > 0 && (
-                      <div>
-                        <h4 className="text-xs font-semibold text-yellow-600 dark:text-yellow-400 flex items-center gap-1 mb-1">
-                          <AlertTriangle className="w-3.5 h-3.5" />
-                          Missing Keywords
-                        </h4>
-                        <div className="flex flex-wrap gap-1">
-                          {scoreResult.missingKeywords.map((kw, i) => (
-                            <span
-                              key={i}
-                              className="px-2 py-0.5 rounded text-[10px] font-medium bg-yellow-500/10 text-yellow-700 dark:text-yellow-300 border border-yellow-500/20"
-                            >
-                              {kw}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    {/* Suggestions */}
-                    {scoreResult.suggestions.length > 0 && (
-                      <div>
-                        <h4 className="text-xs font-semibold text-blue-600 dark:text-blue-400 flex items-center gap-1 mb-1">
-                          <Lightbulb className="w-3.5 h-3.5" />
-                          Suggestions
-                        </h4>
-                        <ul className="space-y-0.5">
-                          {scoreResult.suggestions.slice(0, 3).map((s, i) => (
-                            <li key={i} className="text-xs text-gray-600 dark:text-gray-400">{s}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
         </motion.div>
       </div>
     </div>

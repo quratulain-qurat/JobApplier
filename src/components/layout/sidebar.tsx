@@ -18,7 +18,6 @@ import {
   LogOut,
   Sparkles,
   Menu,
-  Zap,
 } from 'lucide-react';
 import { cn, getInitials } from '@/lib/utils';
 import { useAppStore } from '@/lib/store';
@@ -34,7 +33,6 @@ const navItems = [
   { href: '/jobs', label: 'Job Matches', icon: Search },
   { href: '/applications', label: 'Applications', icon: ClipboardList },
   { href: '/resume-builder', label: 'Resume Builder', icon: FileText },
-  { href: '/auto-apply', label: 'Auto Apply', icon: Zap },
   { href: '/analytics', label: 'Analytics', icon: BarChart3 },
   { href: '/settings', label: 'Settings', icon: Settings },
 ];

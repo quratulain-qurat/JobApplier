@@ -18,9 +18,17 @@ import {
   Loader2,
   X,
   ChevronDown,
+  Copy,
+  Check,
+  FileDown,
+  User,
+  Mail,
+  Phone,
+  GraduationCap,
+  Building2,
 } from 'lucide-react';
 import { cn, truncate } from '@/lib/utils';
-import type { Job, WorkPreference, JobSource } from '@/types';
+import type { Job, WorkPreference, JobSource, Resume } from '@/types';
 
 /* -------------------------------------------------------------------------- */
 /*  Filter types                                                              */
@@ -180,6 +188,226 @@ function SourceBadge({ source }: { source: JobSource }) {
 }
 
 /* -------------------------------------------------------------------------- */
+/*  Copy-to-clipboard field                                                   */
+/* -------------------------------------------------------------------------- */
+
+function CopyField({ label, value, icon: Icon }: { label: string; value: string; icon?: React.ElementType }) {
+  const [copied, setCopied] = useState(false);
+
+  const copy = () => {
+    navigator.clipboard.writeText(value);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  if (!value) return null;
+
+  return (
+    <div className="flex items-center gap-2 group">
+      {Icon && <Icon className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />}
+      <div className="flex-1 min-w-0">
+        <span className="text-[10px] uppercase tracking-wider text-gray-400 block">{label}</span>
+        <span className="text-xs text-gray-800 dark:text-gray-200 break-all">{value}</span>
+      </div>
+      <button
+        onClick={copy}
+        className="flex-shrink-0 p-1 rounded-md text-gray-400 hover:text-primary-500 hover:bg-primary-500/10 transition-all"
+        title={`Copy ${label}`}
+      >
+        {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+      </button>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Apply helper panel (slide-over)                                           */
+/* -------------------------------------------------------------------------- */
+
+function ApplyHelperPanel({
+  job,
+  profile,
+  resume,
+  onClose,
+  onDownloadResume,
+}: {
+  job: Job;
+  profile: NonNullable<ReturnType<typeof useAppStore>['profile']>;
+  resume: Resume | null;
+  onClose: () => void;
+  onDownloadResume: () => void;
+}) {
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex justify-end"
+    >
+      {/* Backdrop */}
+      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
+
+      {/* Panel */}
+      <motion.div
+        initial={{ x: '100%' }}
+        animate={{ x: 0 }}
+        exit={{ x: '100%' }}
+        transition={{ type: 'spring', damping: 25, stiffness: 250 }}
+        className="relative w-full max-w-md bg-white dark:bg-gray-900 border-l border-gray-200 dark:border-white/10 shadow-2xl overflow-y-auto"
+      >
+        {/* Header */}
+        <div className="sticky top-0 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-white/10 p-4 flex items-center justify-between z-10">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-white truncate">
+              Apply: {job.title}
+            </h3>
+            <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
+              {job.company || 'Unknown Company'}
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/5 transition-all"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-4 space-y-5">
+          {/* Open job page CTA */}
+          {job.job_url && (
+            <a
+              href={job.job_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-primary flex items-center justify-center gap-2 w-full text-sm"
+            >
+              <ExternalLink className="w-4 h-4" />
+              Open Application Page
+            </a>
+          )}
+
+          {/* Personal info */}
+          <section>
+            <h4 className="text-xs font-semibold text-gray-600 dark:text-gray-300 uppercase tracking-wider mb-2">
+              Personal Information
+            </h4>
+            <div className="glass-card p-3 space-y-2.5">
+              <CopyField label="Full Name" value={profile.full_name} icon={User} />
+              <CopyField label="Email" value={profile.email} icon={Mail} />
+              {profile.phone && <CopyField label="Phone" value={profile.phone} icon={Phone} />}
+              {profile.location && <CopyField label="Location" value={profile.location} icon={MapPin} />}
+              {profile.linkedin_url && <CopyField label="LinkedIn" value={profile.linkedin_url} />}
+              {profile.portfolio_url && <CopyField label="Portfolio" value={profile.portfolio_url} />}
+            </div>
+          </section>
+
+          {/* Skills */}
+          {profile.skills?.length > 0 && (
+            <section>
+              <h4 className="text-xs font-semibold text-gray-600 dark:text-gray-300 uppercase tracking-wider mb-2">
+                Skills
+              </h4>
+              <div className="glass-card p-3">
+                <CopyField label="All Skills" value={profile.skills.join(', ')} />
+              </div>
+            </section>
+          )}
+
+          {/* Work experience */}
+          {profile.work_experience?.length > 0 && (
+            <section>
+              <h4 className="text-xs font-semibold text-gray-600 dark:text-gray-300 uppercase tracking-wider mb-2">
+                Work Experience
+              </h4>
+              <div className="space-y-2">
+                {profile.work_experience.map((exp, i) => (
+                  <div key={i} className="glass-card p-3 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-gray-900 dark:text-white">{exp.title}</span>
+                      <button
+                        onClick={() => {
+                          const text = `${exp.title} at ${exp.company}, ${exp.location}\n${exp.start_date} – ${exp.end_date || 'Present'}\n${exp.description}`;
+                          navigator.clipboard.writeText(text);
+                          toast.success('Copied experience');
+                        }}
+                        className="p-1 rounded-md text-gray-400 hover:text-primary-500 hover:bg-primary-500/10 transition-all"
+                      >
+                        <Copy className="w-3 h-3" />
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                      <Building2 className="w-3 h-3" /> {exp.company} · {exp.location}
+                    </p>
+                    <p className="text-[11px] text-gray-400">
+                      {exp.start_date} – {exp.end_date || 'Present'}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Education */}
+          {profile.education?.length > 0 && (
+            <section>
+              <h4 className="text-xs font-semibold text-gray-600 dark:text-gray-300 uppercase tracking-wider mb-2">
+                Education
+              </h4>
+              <div className="space-y-2">
+                {profile.education.map((edu, i) => (
+                  <div key={i} className="glass-card p-3 space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-gray-900 dark:text-white">{edu.degree} in {edu.field}</span>
+                      <button
+                        onClick={() => {
+                          const text = `${edu.degree} in ${edu.field}, ${edu.institution}\n${edu.start_date} – ${edu.end_date || 'Present'}`;
+                          navigator.clipboard.writeText(text);
+                          toast.success('Copied education');
+                        }}
+                        className="p-1 rounded-md text-gray-400 hover:text-primary-500 hover:bg-primary-500/10 transition-all"
+                      >
+                        <Copy className="w-3 h-3" />
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                      <GraduationCap className="w-3 h-3" /> {edu.institution}
+                    </p>
+                    <p className="text-[11px] text-gray-400">
+                      {edu.start_date} – {edu.end_date || 'Present'}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Resume download */}
+          <section>
+            <h4 className="text-xs font-semibold text-gray-600 dark:text-gray-300 uppercase tracking-wider mb-2">
+              Resume
+            </h4>
+            {resume ? (
+              <button
+                onClick={onDownloadResume}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-white/10 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 transition-all"
+              >
+                <FileDown className="w-4 h-4" />
+                Download Resume ({resume.title})
+              </button>
+            ) : (
+              <p className="text-xs text-gray-400 italic">
+                No resume found. Create one in Resume Builder first.
+              </p>
+            )}
+          </section>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
 /*  Main page component                                                       */
 /* -------------------------------------------------------------------------- */
 
@@ -200,6 +428,8 @@ export default function JobMatchesPage() {
   const [showFilters, setShowFilters] = useState(false);
   const [savingIds, setSavingIds] = useState<Set<string>>(new Set());
   const [applyingIds, setApplyingIds] = useState<Set<string>>(new Set());
+  const [selectedJob, setSelectedJob] = useState<Job | null>(null);
+  const [baseResume, setBaseResume] = useState<Resume | null>(null);
 
   /* -- Filters ------------------------------------------------------------- */
   const [workFilter, setWorkFilter] = useState<WorkFilter>('all');
@@ -242,6 +472,24 @@ export default function JobMatchesPage() {
     }
 
     loadExistingJobs();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* -- Load base resume ---------------------------------------------------- */
+  useEffect(() => {
+    async function loadResume() {
+      try {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) return;
+        const { data } = await supabase
+          .from('resumes')
+          .select('*')
+          .eq('user_id', user.id)
+          .eq('is_base', true)
+          .limit(1);
+        if (data && data.length > 0) setBaseResume(data[0] as Resume);
+      } catch { /* ignore */ }
+    }
+    loadResume();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* -- Search jobs --------------------------------------------------------- */
@@ -347,6 +595,14 @@ export default function JobMatchesPage() {
   const handleApply = async (job: Job) => {
     if (applyingIds.has(job.id)) return;
 
+    // Show the helper panel with profile details
+    setSelectedJob(job);
+
+    // Open the job posting in a new tab
+    if (job.job_url) {
+      window.open(job.job_url, '_blank', 'noopener,noreferrer');
+    }
+
     setApplyingIds((prev) => new Set(prev).add(job.id));
 
     try {
@@ -361,10 +617,7 @@ export default function JobMatchesPage() {
         .eq('job_id', job.id)
         .maybeSingle();
 
-      if (existing) {
-        // Already applied -- skip
-        return;
-      }
+      if (existing) return;
 
       const { error } = await supabase.from('applications').insert({
         user_id: user.id,
@@ -378,7 +631,7 @@ export default function JobMatchesPage() {
         updateJob(job.id, { applied_at: new Date().toISOString() });
         toast.success(`Applied to ${job.title}`);
       } else {
-        toast.error('Failed to apply');
+        toast.error('Failed to record application');
       }
     } catch (err) {
       console.error('Error applying:', err);
@@ -389,6 +642,41 @@ export default function JobMatchesPage() {
         return next;
       });
     }
+  };
+
+  /* -- Download resume as text --------------------------------------------- */
+  const handleDownloadResume = () => {
+    if (!baseResume) return;
+    const c = baseResume.content;
+    const lines: string[] = [];
+    if (c.personal?.name) lines.push(c.personal.name);
+    if (c.personal?.email) lines.push(c.personal.email);
+    if (c.personal?.phone) lines.push(c.personal.phone);
+    if (c.personal?.location) lines.push(c.personal.location);
+    if (c.personal?.linkedin) lines.push(c.personal.linkedin);
+    if (c.personal?.portfolio) lines.push(c.personal.portfolio);
+    if (c.summary) { lines.push('', '--- Summary ---', c.summary); }
+    if (c.experience?.length) {
+      lines.push('', '--- Experience ---');
+      c.experience.forEach((e) => {
+        lines.push(`${e.title} at ${e.company} (${e.start_date} – ${e.end_date || 'Present'})`);
+        if (e.description) lines.push(e.description);
+      });
+    }
+    if (c.education?.length) {
+      lines.push('', '--- Education ---');
+      c.education.forEach((e) => {
+        lines.push(`${e.degree} in ${e.field}, ${e.institution} (${e.start_date} – ${e.end_date || 'Present'})`);
+      });
+    }
+    if (c.skills?.length) { lines.push('', '--- Skills ---', c.skills.join(', ')); }
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${baseResume.title || 'resume'}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   /* -- Filtered jobs ------------------------------------------------------- */
@@ -716,6 +1004,19 @@ export default function JobMatchesPage() {
           )}
         </>
       )}
+
+      {/* Apply helper panel */}
+      <AnimatePresence>
+        {selectedJob && profile && (
+          <ApplyHelperPanel
+            job={selectedJob}
+            profile={profile}
+            resume={baseResume}
+            onClose={() => setSelectedJob(null)}
+            onDownloadResume={handleDownloadResume}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }
