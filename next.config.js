@@ -3,7 +3,6 @@ const nextConfig = {
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: '*.googleusercontent.com' },
-      { protocol: 'https', hostname: '*.supabase.co' },
     ],
   },
   experimental: {

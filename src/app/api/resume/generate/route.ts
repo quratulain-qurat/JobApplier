@@ -1,22 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { getServerUser } from '@/lib/server-auth';
+import { adminDb } from '@/lib/firebase-admin';
 import { generateResume, type ResumeProfile } from '@/lib/openai';
 
 export async function POST(request: NextRequest) {
   try {
-    const supabase = await createServerSupabaseClient();
-    const { data: { user } } = await supabase.auth.getUser();
+    const user = await getServerUser();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const body = await request.json();
     const { jobDescription } = body;
 
     // Get user profile
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', user.id)
-      .single();
+    const profileSnap = await adminDb.collection('profiles').doc(user.uid).get();
+    const profile = profileSnap.data() as Record<string, any> | undefined;  // eslint-disable-line @typescript-eslint/no-explicit-any
 
     if (!profile) return NextResponse.json({ error: 'Profile not found' }, { status: 404 });
 

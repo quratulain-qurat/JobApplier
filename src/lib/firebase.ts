@@ -6,8 +6,27 @@ import {
   signInWithEmailAndPassword as firebaseSignIn,
   createUserWithEmailAndPassword as firebaseSignUp,
   updateProfile,
+  signOut as firebaseSignOut,
   type Auth,
 } from 'firebase/auth';
+import {
+  getFirestore,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  addDoc,
+  query,
+  where,
+  orderBy,
+  limit,
+  writeBatch,
+  serverTimestamp,
+  type Firestore,
+} from 'firebase/firestore';
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -20,6 +39,7 @@ const firebaseConfig = {
 
 const app: FirebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 const auth: Auth = getAuth(app);
+const db: Firestore = getFirestore(app);
 const googleProvider = new GoogleAuthProvider();
 
 export async function signInWithGoogle() {
@@ -41,4 +61,28 @@ export async function signUpWithEmail(email: string, password: string, fullName:
   return { idToken, user: result.user };
 }
 
-export { app, auth };
+export async function signOutUser() {
+  // Clear the session cookie on the server
+  await fetch('/api/auth/session', { method: 'DELETE' });
+  await firebaseSignOut(auth);
+}
+
+export {
+  app,
+  auth,
+  db,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  addDoc,
+  query,
+  where,
+  orderBy,
+  limit,
+  writeBatch,
+  serverTimestamp,
+};

@@ -114,7 +114,7 @@ export default function ApiReferencePage() {
             <h1 className="text-3xl sm:text-4xl font-extrabold text-gray-900 dark:text-white">API Reference</h1>
           </div>
           <p className="text-lg text-gray-500 dark:text-gray-400 mb-12 max-w-2xl">
-            Explore the JobApplier API endpoints. All endpoints require authentication via a valid Supabase session.
+            Explore the JobApplier API endpoints. All endpoints require authentication via a valid Firebase session.
           </p>
         </motion.div>
 

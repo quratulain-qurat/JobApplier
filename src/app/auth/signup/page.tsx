@@ -20,18 +20,18 @@ export default function SignupPage() {
   const [isSignupComplete, setIsSignupComplete] = useState(false);
 
   /**
-   * Call the session API which sets Supabase cookies server-side.
+   * Call the session API which sets Firebase session cookies server-side.
    * The client just needs to hard-redirect afterwards.
    */
-  const establishSupabaseSession = async (
-    sessionEmail: string,
+  const establishSession = async (
+    idToken: string,
     sessionFullName?: string,
     createProfile?: boolean
   ) => {
     const res = await fetch('/api/auth/session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: sessionEmail, fullName: sessionFullName, createProfile }),
+      body: JSON.stringify({ idToken, fullName: sessionFullName, createProfile }),
     });
 
     const data = await res.json();
@@ -62,10 +62,10 @@ export default function SignupPage() {
     setIsLoading(true);
     try {
       // Create account in Firebase
-      await signUpWithEmail(email, password, fullName);
+      const { idToken } = await signUpWithEmail(email, password, fullName);
 
-      // Establish Supabase session (will also create the Supabase user + profile)
-      await establishSupabaseSession(email, fullName, true);
+      // Establish Firebase session (will also create the Firestore profile)
+      await establishSession(idToken, fullName, true);
 
       toast.success('Account created successfully!');
       window.location.href = '/onboarding';
@@ -85,11 +85,11 @@ export default function SignupPage() {
     setIsGoogleLoading(true);
     try {
       // Use Firebase Google Auth popup
-      const { user: firebaseUser } = await signInWithGoogle();
+      const { idToken, user: firebaseUser } = await signInWithGoogle();
 
-      // Establish Supabase session
-      await establishSupabaseSession(
-        firebaseUser.email!,
+      // Establish Firebase session
+      await establishSession(
+        idToken,
         firebaseUser.displayName || firebaseUser.email!,
         true
       );

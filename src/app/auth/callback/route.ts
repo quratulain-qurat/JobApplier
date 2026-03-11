@@ -1,44 +1,10 @@
 import { NextResponse } from 'next/server';
-import { createServerClient } from '@supabase/ssr';
-import { cookies } from 'next/headers';
 
+/**
+ * Auth callback – Firebase handles auth client-side via popup/redirect,
+ * so this route simply redirects to the dashboard.
+ */
 export async function GET(request: Request) {
-  const { searchParams, origin } = new URL(request.url);
-  const code = searchParams.get('code');
-
-  if (code) {
-    const cookieStore = await cookies();
-
-    const supabase = createServerClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      {
-        cookies: {
-          getAll() {
-            return cookieStore.getAll();
-          },
-          setAll(cookiesToSet: { name: string; value: string; options?: Record<string, unknown> }[]) {
-            try {
-              cookiesToSet.forEach(({ name, value, options }) =>
-                cookieStore.set(name, value, options)
-              );
-            } catch {
-              // The `setAll` method may be called from a Server Component
-              // where cookies cannot be set. This can be safely ignored if
-              // middleware is configured to refresh sessions.
-            }
-          },
-        },
-      }
-    );
-
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-
-    if (!error) {
-      return NextResponse.redirect(`${origin}/dashboard`);
-    }
-  }
-
-  // If there is no code or an error occurred, redirect to login
-  return NextResponse.redirect(`${origin}/auth/login`);
+  const { origin } = new URL(request.url);
+  return NextResponse.redirect(`${origin}/dashboard`);
 }

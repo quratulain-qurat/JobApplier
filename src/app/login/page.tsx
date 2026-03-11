@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { createClient } from '@/lib/supabase/client';
+import { signInWithEmail, signUpWithEmail, signInWithGoogle } from '@/lib/firebase';
 import { motion } from 'framer-motion';
 import { Briefcase, Mail, Lock, Chrome, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import toast, { Toaster } from 'react-hot-toast';
@@ -12,7 +12,15 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const supabase = createClient();
+
+  const establishSession = async (idToken: string) => {
+    const res = await fetch('/api/auth/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+    });
+    if (!res.ok) throw new Error('Failed to create session');
+  };
 
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -20,16 +28,15 @@ export default function LoginPage() {
 
     try {
       if (isSignUp) {
-        const { error } = await supabase.auth.signUp({
-          email,
-          password,
-          options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
-        });
-        if (error) throw error;
-        toast.success('Check your email for the confirmation link!');
+        const cred = await signUpWithEmail(email, password, '');
+        const idToken = await cred.user.getIdToken();
+        await establishSession(idToken);
+        toast.success('Account created!');
+        window.location.href = '/dashboard';
       } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) throw error;
+        const cred = await signInWithEmail(email, password);
+        const idToken = await cred.user.getIdToken();
+        await establishSession(idToken);
         window.location.href = '/dashboard';
       }
     } catch (err: unknown) {
@@ -40,11 +47,14 @@ export default function LoginPage() {
   };
 
   const handleGoogleLogin = async () => {
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: `${window.location.origin}/auth/callback` },
-    });
-    if (error) toast.error(error.message);
+    try {
+      const cred = await signInWithGoogle();
+      const idToken = await cred.user.getIdToken();
+      await establishSession(idToken);
+      window.location.href = '/dashboard';
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Google sign-in failed');
+    }
   };
 
   return (

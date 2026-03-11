@@ -17,18 +17,18 @@ export default function LoginPage() {
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
   /**
-   * Call the session API which sets Supabase cookies server-side.
+   * Call the session API which sets Firebase session cookies server-side.
    * The client just needs to hard-redirect afterwards.
    */
-  const establishSupabaseSession = async (
-    sessionEmail: string,
+  const establishSession = async (
+    idToken: string,
     fullName?: string,
     createProfile?: boolean
   ) => {
     const res = await fetch('/api/auth/session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: sessionEmail, fullName, createProfile }),
+      body: JSON.stringify({ idToken, fullName, createProfile }),
     });
 
     const data = await res.json();
@@ -49,17 +49,18 @@ export default function LoginPage() {
     setIsLoading(true);
     try {
       // Authenticate with Firebase first
+      let idToken: string;
       try {
-        await signInWithEmail(email, password);
+        const result = await signInWithEmail(email, password);
+        idToken = result.idToken;
       } catch (firebaseErr: unknown) {
         const fbMsg = firebaseErr instanceof Error ? firebaseErr.message : '';
-        // If user doesn't exist in Firebase yet (migrating from Supabase-only),
-        // create them in Firebase and retry
+        // If user doesn't exist in Firebase yet, create them and retry
         if (fbMsg.includes('auth/user-not-found') || fbMsg.includes('auth/invalid-credential')) {
           try {
-            await signUpWithEmail(email, password, email.split('@')[0]);
+            const result = await signUpWithEmail(email, password, email.split('@')[0]);
+            idToken = result.idToken;
           } catch {
-            // If signup also fails (e.g. email already exists but wrong password), re-throw original
             throw firebaseErr;
           }
         } else {
@@ -67,8 +68,8 @@ export default function LoginPage() {
         }
       }
 
-      // Then establish Supabase session via our server API
-      await establishSupabaseSession(email);
+      // Establish Firebase session via our server API
+      await establishSession(idToken);
 
       toast.success('Welcome back!');
       window.location.href = '/dashboard';
@@ -88,11 +89,11 @@ export default function LoginPage() {
     setIsGoogleLoading(true);
     try {
       // Use Firebase Google Auth popup
-      const { user: firebaseUser } = await signInWithGoogle();
+      const { idToken, user: firebaseUser } = await signInWithGoogle();
 
-      // Establish Supabase session
-      await establishSupabaseSession(
-        firebaseUser.email!,
+      // Establish Firebase session
+      await establishSession(
+        idToken,
         firebaseUser.displayName || firebaseUser.email!,
         true
       );

@@ -1,0 +1,26 @@
+[debug] [2026-03-11T08:01:35.052Z] ----------------------------------------------------------------------
+[debug] [2026-03-11T08:01:35.056Z] Command:       C:\Program Files\nodejs\node.exe C:\Users\User\AppData\Roaming\npm\node_modules\firebase-tools\lib\bin\firebase.js login:ci --no-localhost
+[debug] [2026-03-11T08:01:35.057Z] CLI Version:   14.11.0
+[debug] [2026-03-11T08:01:35.057Z] Platform:      win32
+[debug] [2026-03-11T08:01:35.058Z] Node Version:  v22.20.0
+[debug] [2026-03-11T08:01:35.058Z] Time:          Wed Mar 11 2026 13:01:35 GMT+0500 (Pakistan Standard Time)
+[debug] [2026-03-11T08:01:35.058Z] ----------------------------------------------------------------------
+[debug] 
+[warn] !  Authenticating with a `login:ci` token is deprecated and will be removed in a future major version of `firebase-tools`. Instead, use a service account key with `GOOGLE_APPLICATION_CREDENTIALS`: https://cloud.google.com/docs/authentication/getting-started 
+[debug] [2026-03-11T08:01:35.399Z] >>> [apiv2][query] POST https://auth.firebase.tools/attest [none]
+[debug] [2026-03-11T08:01:35.400Z] >>> [apiv2][body] POST https://auth.firebase.tools/attest {"session_id":"780c26b4-2b59-4d8c-9fe3-51627ca0e8c3"}
+[debug] [2026-03-11T08:01:36.318Z] <<< [apiv2][status] POST https://auth.firebase.tools/attest 200
+[debug] [2026-03-11T08:01:36.319Z] <<< [apiv2][body] POST https://auth.firebase.tools/attest {"token":"H0KRAa2o17d1Bt-hZnYl2flY2pK8LM2BHO9JmrZEvPg"}
+[info] 
+[info] To sign in to the Firebase CLI:
+[info] 
+[info] 1. Take note of your session ID:
+[info] 
+[info]    780C2
+[info] 
+[info] 2. Visit the URL below on any device and follow the instructions to get your code:
+[info] 
+[info]    https://auth.firebase.tools/login?code_challenge=L2RebWUwvkPUtVsNdQUuriamqwCKwYh5AkHXZr9i8pc&session=780c26b4-2b59-4d8c-9fe3-51627ca0e8c3&attest=H0KRAa2o17d1Bt-hZnYl2flY2pK8LM2BHO9JmrZEvPg
+[info] 
+[info] 3. Paste or enter the authorization code below once you have it:
+[info] 

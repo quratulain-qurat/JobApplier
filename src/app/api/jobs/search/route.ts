@@ -1,34 +1,31 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { getServerUser } from '@/lib/server-auth';
+import { adminDb } from '@/lib/firebase-admin';
 import { searchJobs } from '@/lib/serpapi';
 import { calculateMatchScore } from '@/lib/utils';
 
 export async function POST(request: NextRequest) {
   try {
-    const supabase = await createServerSupabaseClient();
-    const { data: { user } } = await supabase.auth.getUser();
+    const user = await getServerUser();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const { query, location, page = 0 } = await request.json();
 
     // Get user profile for skill matching
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('skills, preferred_countries, work_preference')
-      .eq('id', user.id)
-      .single();
+    const profileSnap = await adminDb.collection('profiles').doc(user.uid).get();
+    const profile = profileSnap.data() as Record<string, any> | undefined;  // eslint-disable-line @typescript-eslint/no-explicit-any
 
     const results = await searchJobs(query, location || 'United States', page);
 
     // Calculate relevance scores and save to DB
     const jobsWithScores = results.jobs.map((job) => {
       const relevanceScore = calculateMatchScore(
-        profile?.skills || [],
+        (profile?.skills as string[]) || [],
         `${job.title} ${job.description}`
       );
 
       return {
-        user_id: user.id,
+        user_id: user.uid,
         title: job.title,
         company: job.company,
         location: job.location,
@@ -49,25 +46,24 @@ export async function POST(request: NextRequest) {
     // Sort by relevance
     jobsWithScores.sort((a, b) => b.relevance_score - a.relevance_score);
 
-    // Upsert jobs into database
-    if (jobsWithScores.length > 0) {
-      const { data: savedJobs, error } = await supabase
-        .from('jobs')
-        .insert(jobsWithScores)
-        .select();
-
-      if (error) {
-        console.error('Error saving jobs:', error);
-      }
-
-      return NextResponse.json({
-        jobs: savedJobs || jobsWithScores,
-        hasNextPage: results.hasNextPage,
-        totalResults: results.totalResults,
+    // Save jobs to Firestore
+    const savedJobs = [];
+    for (const job of jobsWithScores) {
+      const docRef = await adminDb.collection('jobs').add({
+        ...job,
+        is_saved: false,
+        applied_at: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       });
+      savedJobs.push({ id: docRef.id, ...job });
     }
 
-    return NextResponse.json({ jobs: [], hasNextPage: false, totalResults: 0 });
+    return NextResponse.json({
+      jobs: savedJobs.length > 0 ? savedJobs : jobsWithScores,
+      hasNextPage: results.hasNextPage,
+      totalResults: results.totalResults,
+    });
   } catch (error) {
     console.error('Job search error:', error);
     return NextResponse.json({ error: 'Failed to search jobs' }, { status: 500 });

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createAdminClient } from '@/lib/supabase/admin';
+import { adminAuth, adminDb } from '@/lib/firebase-admin';
 
 export async function POST(request: Request) {
   try {
@@ -19,36 +19,46 @@ export async function POST(request: Request) {
       );
     }
 
-    const admin = createAdminClient();
-
-    // Create user with admin client (auto-confirms email)
-    const { data: authData, error: authError } = await admin.auth.admin.createUser({
+    // Create user in Firebase Auth
+    const userRecord = await adminAuth.createUser({
       email,
       password,
-      email_confirm: true,
-      user_metadata: { full_name: fullName },
+      displayName: fullName,
+      emailVerified: true,
     });
 
-    if (authError) {
-      return NextResponse.json({ error: authError.message }, { status: 400 });
-    }
-
-    // Create the profile row
-    const { error: profileError } = await admin.from('profiles').insert({
-      id: authData.user.id,
-      full_name: fullName,
-      email,
-      onboarding_completed: false,
-    });
-
-    if (profileError) {
+    // Create the profile document in Firestore
+    try {
+      await adminDb.collection('profiles').doc(userRecord.uid).set({
+        id: userRecord.uid,
+        full_name: fullName,
+        email,
+        phone: null,
+        location: null,
+        linkedin_url: null,
+        portfolio_url: null,
+        skills: [],
+        education: [],
+        work_experience: [],
+        certifications: [],
+        desired_job_titles: [],
+        preferred_countries: [],
+        work_preference: 'remote',
+        salary_min: null,
+        salary_max: null,
+        salary_currency: 'USD',
+        onboarding_completed: false,
+        avatar_url: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+    } catch (profileError) {
       console.error('Profile creation error:', profileError);
-      // User is already created, so we continue - profile can be created at onboarding
     }
 
     return NextResponse.json({
       message: 'Account created successfully',
-      userId: authData.user.id,
+      userId: userRecord.uid,
     });
   } catch (error) {
     console.error('Signup error:', error);

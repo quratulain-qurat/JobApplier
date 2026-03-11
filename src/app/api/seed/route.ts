@@ -1,40 +1,55 @@
 import { NextResponse } from 'next/server';
-import { createAdminClient } from '@/lib/supabase/admin';
+import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { setDoc } from 'firebase/firestore';
 
 const DEMO_EMAIL = 'demo@jobapplier.app';
 const DEMO_PASSWORD = 'Demo@12345';
 const DEMO_NAME = 'Alex Johnson';
 
+async function deleteCollection(collectionPath: string, field: string, value: string) {
+  const snap = await adminDb.collection(collectionPath).where(field, '==', value).get();
+  const batch = adminDb.batch();
+  snap.docs.forEach((d) => batch.delete(d.ref));
+  if (!snap.empty) await batch.commit();
+}
+
 export async function POST() {
   try {
-    const admin = createAdminClient();
-
-    // Check if demo user already exists
-    const { data: existingUsers } = await admin.auth.admin.listUsers();
     let userId: string;
-    const existing = existingUsers?.users?.find((u) => u.email === DEMO_EMAIL);
 
-    if (existing) {
-      userId = existing.id;
-      // Update password in case it was changed
-      await admin.auth.admin.updateUserById(userId, { password: DEMO_PASSWORD });
-    } else {
-      // Create demo user
-      const { data: authData, error: authError } = await admin.auth.admin.createUser({
+    // Try to sign in as demo user; if that fails, create a new account
+    try {
+      const signInRes = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${process.env.NEXT_PUBLIC_FIREBASE_API_KEY}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: DEMO_EMAIL,
+            password: DEMO_PASSWORD,
+            returnSecureToken: true,
+          }),
+        },
+      );
+      const signInData = await signInRes.json();
+      if (signInData.localId) {
+        userId = signInData.localId;
+      } else {
+        throw new Error('not found');
+      }
+    } catch {
+      // User doesn't exist or wrong password — create new
+      const newUser = await adminAuth.createUser({
         email: DEMO_EMAIL,
         password: DEMO_PASSWORD,
-        email_confirm: true,
-        user_metadata: { full_name: DEMO_NAME },
+        displayName: DEMO_NAME,
+        emailVerified: true,
       });
-
-      if (authError) {
-        return NextResponse.json({ error: authError.message }, { status: 400 });
-      }
-      userId = authData.user.id;
+      userId = newUser.uid;
     }
 
     // Upsert profile
-    await admin.from('profiles').upsert({
+    await adminDb.collection('profiles').doc(userId).set({
       id: userId,
       full_name: DEMO_NAME,
       email: DEMO_EMAIL,
@@ -99,14 +114,16 @@ export async function POST() {
       salary_max: 250000,
       salary_currency: 'USD',
       onboarding_completed: true,
-    });
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }, { merge: true });
 
     // Clean existing data for this user
-    await admin.from('applications').delete().eq('user_id', userId);
-    await admin.from('jobs').delete().eq('user_id', userId);
-    await admin.from('notifications').delete().eq('user_id', userId);
-    await admin.from('resumes').delete().eq('user_id', userId);
-    await admin.from('analytics_events').delete().eq('user_id', userId);
+    await deleteCollection('applications', 'user_id', userId);
+    await deleteCollection('jobs', 'user_id', userId);
+    await deleteCollection('notifications', 'user_id', userId);
+    await deleteCollection('resumes', 'user_id', userId);
+    await deleteCollection('analytics_events', 'user_id', userId);
 
     // Seed jobs
     const jobsData = [
@@ -216,13 +233,19 @@ export async function POST() {
       },
     ];
 
-    const { data: insertedJobs, error: jobsError } = await admin
-      .from('jobs')
-      .insert(jobsData)
-      .select();
+    const insertedJobs: { id: string; [key: string]: unknown }[] = [];
+    for (const job of jobsData) {
+      const ref = await adminDb.collection('jobs').add({
+        ...job,
+        applied_at: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+      insertedJobs.push({ id: ref.id, ...job });
+    }
 
-    if (jobsError || !insertedJobs) {
-      return NextResponse.json({ error: 'Failed to seed jobs: ' + jobsError?.message }, { status: 500 });
+    if (insertedJobs.length === 0) {
+      return NextResponse.json({ error: 'Failed to seed jobs' }, { status: 500 });
     }
 
     // Seed applications with various statuses
@@ -331,9 +354,12 @@ export async function POST() {
       },
     ];
 
-    const { error: appsError } = await admin.from('applications').insert(applicationsData);
-    if (appsError) {
-      return NextResponse.json({ error: 'Failed to seed applications: ' + appsError.message }, { status: 500 });
+    for (const app of applicationsData) {
+      await adminDb.collection('applications').add({
+        ...app,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
     }
 
     // Seed notifications
@@ -388,10 +414,16 @@ export async function POST() {
       },
     ];
 
-    await admin.from('notifications').insert(notificationsData);
+    for (const notif of notificationsData) {
+      await adminDb.collection('notifications').add({
+        ...notif,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+    }
 
     // Seed a resume
-    await admin.from('resumes').insert({
+    await adminDb.collection('resumes').add({
       user_id: userId,
       title: 'Senior Frontend Engineer Resume',
       content: {
@@ -445,6 +477,8 @@ export async function POST() {
       template: 'professional',
       is_base: true,
       ats_score: 87,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
     });
 
     // Seed analytics events
@@ -487,16 +521,29 @@ export async function POST() {
       created_at: daysAgo(2),
     });
 
-    await admin.from('analytics_events').insert(analyticsData);
+    for (const event of analyticsData) {
+      await adminDb.collection('analytics_events').add({
+        ...event,
+        updated_at: new Date().toISOString(),
+      });
+    }
 
     // Seed auto apply settings
-    await admin.from('auto_apply_settings').upsert({
+    const autoApplySnap = await adminDb.collection('auto_apply_settings').where('user_id', '==', userId).get();
+    const autoApplyData = {
       user_id: userId,
       mode: 'approval' as const,
       daily_limit: 15,
       is_active: true,
       excluded_companies: ['Oracle', 'IBM'],
-    });
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    if (autoApplySnap.empty) {
+      await adminDb.collection('auto_apply_settings').add(autoApplyData);
+    } else {
+      await setDoc(autoApplySnap.docs[0].ref, autoApplyData, { merge: true });
+    }
 
     return NextResponse.json({
       message: 'Demo data seeded successfully',

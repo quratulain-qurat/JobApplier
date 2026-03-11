@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createAdminClient } from '@/lib/supabase/admin';
+import { adminAuth, adminDb } from '@/lib/firebase-admin';
 
 export async function POST(request: Request) {
   try {
@@ -12,64 +12,44 @@ export async function POST(request: Request) {
       );
     }
 
-    const admin = createAdminClient();
+    // Verify the Firebase ID token
+    const decoded = await adminAuth.verifyIdToken(idToken);
+    const userId = decoded.uid;
 
-    // Check if user already exists
-    const { data: existingUsers } = await admin.auth.admin.listUsers();
-    const existingUser = existingUsers?.users?.find((u) => u.email === email);
+    // Ensure profile exists in Firestore
+    const profileRef = adminDb.collection('profiles').doc(userId);
+    const profileSnap = await profileRef.get();
 
-    let userId: string;
-
-    if (existingUser) {
-      userId = existingUser.id;
-    } else {
-      // Create a new user with a random password (Google-only auth)
-      const randomPassword = crypto.randomUUID() + crypto.randomUUID();
-      const { data: authData, error: authError } = await admin.auth.admin.createUser({
-        email,
-        password: randomPassword,
-        email_confirm: true,
-        user_metadata: { full_name: fullName },
-      });
-
-      if (authError) {
-        return NextResponse.json({ error: authError.message }, { status: 400 });
-      }
-
-      userId = authData.user.id;
-
-      // Create profile
-      await admin.from('profiles').insert({
+    if (!profileSnap.exists) {
+      await profileRef.set({
         id: userId,
-        full_name: fullName,
+        full_name: fullName || email,
         email,
+        phone: null,
+        location: null,
+        linkedin_url: null,
+        portfolio_url: null,
+        skills: [],
+        education: [],
+        work_experience: [],
+        certifications: [],
+        desired_job_titles: [],
+        preferred_countries: [],
+        work_preference: 'remote',
+        salary_min: null,
+        salary_max: null,
+        salary_currency: 'USD',
         onboarding_completed: false,
+        avatar_url: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       });
     }
-
-    // Generate a magic link / session for the user
-    // Use admin to generate a link that auto-signs them in
-    const { data: linkData, error: linkError } =
-      await admin.auth.admin.generateLink({
-        type: 'magiclink',
-        email,
-      });
-
-    if (linkError || !linkData) {
-      return NextResponse.json(
-        { error: linkError?.message ?? 'Failed to generate session' },
-        { status: 500 }
-      );
-    }
-
-    // Return the hashed token so the client can verify it
-    const token_hash = linkData.properties?.hashed_token;
 
     return NextResponse.json({
       message: 'Google sign-in successful',
       userId,
       email,
-      token_hash,
     });
   } catch (error) {
     console.error('Google auth error:', error);

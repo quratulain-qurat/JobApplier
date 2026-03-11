@@ -17,11 +17,11 @@ const sections = [
   },
   {
     title: '3. Types of Cookies We Use',
-    content: `Essential Cookies: Required for authentication and core platform functionality. These cannot be disabled.\n\n• sb-access-token — Supabase authentication session token\n• sb-refresh-token — Supabase session refresh token\n\nFunctional Cookies: Used to remember your preferences.\n\n• jobapplier-theme — Stores your preferred color theme (light/dark)\n\nAnalytics Cookies: Help us understand platform usage. These are optional and can be disabled.\n\n• _ga — Google Analytics tracking identifier (if enabled)`,
+    content: `Essential Cookies: Required for authentication and core platform functionality. These cannot be disabled.\n\n• session — Firebase authentication session cookie\n\nFunctional Cookies: Used to remember your preferences.\n\n• jobapplier-theme — Stores your preferred color theme (light/dark)\n\nAnalytics Cookies: Help us understand platform usage. These are optional and can be disabled.\n\n• _ga — Google Analytics tracking identifier (if enabled)`,
   },
   {
     title: '4. Third-Party Cookies',
-    content: `Some cookies on our platform are set by third-party services we use:\n\n• Firebase Authentication: May set cookies for Google sign-in functionality.\n• Supabase: Sets cookies for session management and authentication.\n\nThese third-party services have their own privacy and cookie policies. We recommend reviewing their policies for more information.`,
+    content: `Some cookies on our platform are set by third-party services we use:\n\n• Firebase Authentication: Sets cookies for Google sign-in functionality and session management.\n\nThese third-party services have their own privacy and cookie policies. We recommend reviewing their policies for more information.`,
   },
   {
     title: '5. Managing Cookies',

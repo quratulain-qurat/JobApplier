@@ -669,26 +669,10 @@ export default function OnboardingPage() {
     reader.readAsDataURL(file);
   };
 
-  const uploadAvatar = async (userId: string): Promise<string | null> => {
+  const uploadAvatar = async (_userId: string): Promise<string | null> => {
     if (!avatarFile) return avatarUrl;
-
-    const ext = avatarFile.name.split('.').pop();
-    const filePath = `avatars/${userId}.${ext}`;
-
-    const { error } = await supabase.storage
-      .from('avatars')
-      .upload(filePath, avatarFile, { upsert: true });
-
-    if (error) {
-      console.error('Avatar upload error:', error);
-      return avatarUrl;
-    }
-
-    const {
-      data: { publicUrl },
-    } = supabase.storage.from('avatars').getPublicUrl(filePath);
-
-    return publicUrl;
+    // Store the avatar as a data URL for now
+    return avatarPreview;
   };
 
   /* ---------------------------------------------------------------- */
@@ -756,7 +740,7 @@ export default function OnboardingPage() {
 
       const { error } = await supabase
         .from('profiles')
-        .upsert(payload, { onConflict: 'id' });
+        .upsert(payload);
 
       if (error) throw error;
 

@@ -1,4 +1,4 @@
-// Database row types (matching Supabase schema)
+// Database types (matching Firestore schema)
 export type WorkPreference = 'remote' | 'onsite' | 'hybrid';
 export type ApplicationStatus = 'saved' | 'applied' | 'viewed' | 'interview' | 'offer' | 'rejected';
 export type AutoApplyMode = 'manual' | 'approval' | 'auto';
