@@ -237,6 +237,32 @@ class QueryBuilder {
   private async _queryDocs(): Promise<Record<string, unknown>[]> {
     const col = collection(db, this._collection);
 
+    // If filtering by document 'id', fetch the document directly
+    const idFilter = this._filters.find(([field]) => field === 'id');
+    if (idFilter) {
+      const docId = idFilter[1] as string;
+      const snap = await getDoc(doc(db, this._collection, docId));
+      if (!snap.exists()) return [];
+      let results: Record<string, unknown>[] = [{ id: snap.id, ...snap.data() }];
+      // Apply remaining non-id filters in-memory
+      for (const [field, value] of this._filters) {
+        if (field === 'id') continue;
+        if (field.startsWith('__gte__')) {
+          const f = field.replace('__gte__', '');
+          results = results.filter((d) => (d[f] as string) >= (value as string));
+        } else if (field.startsWith('__lte__')) {
+          const f = field.replace('__lte__', '');
+          results = results.filter((d) => (d[f] as string) <= (value as string));
+        } else if (field.startsWith('__in__')) {
+          const f = field.replace('__in__', '');
+          results = results.filter((d) => (value as unknown[]).includes(d[f]));
+        } else {
+          results = results.filter((d) => d[field] === value);
+        }
+      }
+      return results;
+    }
+
     // Build Firestore query constraints
     const constraints: Parameters<typeof query>[1][] = [];
 

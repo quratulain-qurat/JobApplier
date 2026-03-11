@@ -19,6 +19,12 @@ import {
   Briefcase,
   ChevronDown,
   Loader2,
+  Eye,
+  PhoneCall,
+  Trophy,
+  XCircle,
+  ArrowRight,
+  Send,
 } from 'lucide-react';
 import { cn, formatDate, truncate } from '@/lib/utils';
 import type { Application, ApplicationStatus, Job } from '@/lib/types';
@@ -76,6 +82,19 @@ function filterByPeriod(applications: Application[], period: FilterPeriod): Appl
 }
 
 /* -------------------------------------------------------------------------- */
+/*  Next status step (single next move per status)                            */
+/* -------------------------------------------------------------------------- */
+
+const NEXT_STATUS: Record<ApplicationStatus, { id: ApplicationStatus; label: string; icon: React.ElementType; cls: string } | null> = {
+  saved:     { id: 'applied',   label: 'Applied',   icon: Send,      cls: 'text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-500/10' },
+  applied:   { id: 'viewed',    label: 'Viewed',    icon: Eye,       cls: 'text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-500/10' },
+  viewed:    { id: 'interview',  label: 'Interview', icon: PhoneCall, cls: 'text-yellow-600 dark:text-yellow-400 hover:bg-yellow-50 dark:hover:bg-yellow-500/10' },
+  interview: { id: 'offer',     label: 'Offer',     icon: Trophy,    cls: 'text-green-600 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-500/10' },
+  offer:     { id: 'rejected',  label: 'Rejected',  icon: XCircle,   cls: 'text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10' },
+  rejected:  null,
+};
+
+/* -------------------------------------------------------------------------- */
 /*  Application Card Component                                                */
 /* -------------------------------------------------------------------------- */
 
@@ -84,11 +103,13 @@ interface ApplicationCardProps {
   index: number;
   onEdit: (app: Application) => void;
   onDelete: (appId: string) => void;
+  onStatusChange: (appId: string, newStatus: ApplicationStatus) => void;
   deleting: boolean;
 }
 
-function ApplicationCard({ application, index, onEdit, onDelete, deleting }: ApplicationCardProps) {
+function ApplicationCard({ application, index, onEdit, onDelete, onStatusChange, deleting }: ApplicationCardProps) {
   const job = application.job;
+  const nextStep = NEXT_STATUS[application.status];
 
   return (
     <Draggable draggableId={application.id} index={index}>
@@ -137,6 +158,26 @@ function ApplicationCard({ application, index, onEdit, onDelete, deleting }: App
               <div className="flex items-start gap-2 text-xs text-gray-500 dark:text-gray-400">
                 <FileText className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
                 <span className="line-clamp-2">{truncate(application.notes, 80)}</span>
+              </div>
+            )}
+
+            {/* Move-to next button */}
+            {nextStep && (
+              <div className="pt-2 border-t border-gray-200 dark:border-white/10">
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onStatusChange(application.id, nextStep.id);
+                  }}
+                  className={cn(
+                    'w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors',
+                    nextStep.cls
+                  )}
+                  title={`Move to ${nextStep.label}`}
+                >
+                  <ArrowRight className="w-3 h-3" />
+                  Move to {nextStep.label}
+                </button>
               </div>
             )}
 
@@ -495,14 +536,57 @@ export default function ApplicationsPage() {
         })
         .eq('id', draggableId);
 
-      if (error) throw error;
-
-      // Reload to get fresh data
-      await loadApplications();
+      if (error) {
+        console.error('Error updating status:', error);
+        setApplications((prev) =>
+          prev.map((a) => (a.id === draggableId ? { ...a, status: app.status } : a))
+        );
+      }
     } catch (err) {
       console.error('Error updating status:', err);
-      // Revert on error
-      setApplications(applications);
+      setApplications((prev) =>
+        prev.map((a) => (a.id === draggableId ? { ...a, status: app.status } : a))
+      );
+    }
+  };
+
+  /* -- Quick status change (from card buttons) ------------------------------ */
+  const handleStatusChange = async (appId: string, newStatus: ApplicationStatus) => {
+    const app = applications.find((a) => a.id === appId);
+    if (!app) return;
+
+    // Optimistic update — immediately move card
+    setApplications((prev) =>
+      prev.map((a) => (a.id === appId ? { ...a, status: newStatus } : a))
+    );
+
+    try {
+      const newTimeline = [
+        ...(app.timeline || []),
+        { date: new Date().toISOString(), status: newStatus, note: `Status changed to ${newStatus}` },
+      ];
+
+      const { error } = await supabase
+        .from('applications')
+        .update({
+          status: newStatus,
+          status_updated_at: new Date().toISOString(),
+          timeline: newTimeline,
+        })
+        .eq('id', appId);
+
+      if (error) {
+        console.error('Error updating status:', error);
+        // Revert on error
+        setApplications((prev) =>
+          prev.map((a) => (a.id === appId ? { ...a, status: app.status } : a))
+        );
+      }
+    } catch (err) {
+      console.error('Error updating status:', err);
+      setApplications((prev) =>
+        prev.map((a) => (a.id === appId ? { ...a, status: app.status } : a))
+      );
     }
   };
 
@@ -716,6 +800,7 @@ export default function ApplicationsPage() {
                                 index={index}
                                 onEdit={setSelectedApp}
                                 onDelete={handleDelete}
+                                onStatusChange={handleStatusChange}
                                 deleting={deletingId === app.id}
                               />
                             </motion.div>
