@@ -8,6 +8,27 @@ const MODEL = 'gpt-4o-mini';
 const EMBEDDING_MODEL = 'text-embedding-3-small';
 
 // ---------------------------------------------------------------------------
+// Retry helper for 429 rate-limit errors
+// ---------------------------------------------------------------------------
+
+async function withRetry<T>(fn: () => Promise<T>, maxRetries = 3): Promise<T> {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn();
+    } catch (err: unknown) {
+      const status = (err as { status?: number }).status;
+      if (status === 429 && attempt < maxRetries) {
+        const delay = Math.pow(2, attempt) * 1000; // 1s, 2s, 4s
+        await new Promise((r) => setTimeout(r, delay));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw new Error('Max retries exceeded');
+}
+
+// ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
@@ -83,15 +104,17 @@ export async function generateResume(
     '{ "summary": string, "skills": string[], "experience": [{ "title": string, "company": string, "startDate": string, "endDate"?: string, "bullets": string[] }], "education": [{ "degree": string, "institution": string, "graduationDate"?: string }] }',
   ].join('\n');
 
-  const response = await openai.chat.completions.create({
-    model: MODEL,
-    temperature: 0.7,
-    response_format: { type: 'json_object' },
-    messages: [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: userPrompt },
-    ],
-  });
+  const response = await withRetry(() =>
+    openai.chat.completions.create({
+      model: MODEL,
+      temperature: 0.7,
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+    })
+  );
 
   const content = response.choices[0]?.message?.content;
   if (!content) {
@@ -122,14 +145,16 @@ export async function generateCoverLetter(
     '\nWrite the cover letter in plain text (no markdown).',
   ].join('\n');
 
-  const response = await openai.chat.completions.create({
-    model: MODEL,
-    temperature: 0.7,
-    messages: [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: userPrompt },
-    ],
-  });
+  const response = await withRetry(() =>
+    openai.chat.completions.create({
+      model: MODEL,
+      temperature: 0.7,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+    })
+  );
 
   const content = response.choices[0]?.message?.content;
   if (!content) {
@@ -160,15 +185,17 @@ export async function scoreResume(
     '\nReturn ONLY valid JSON.',
   ].join('\n');
 
-  const response = await openai.chat.completions.create({
-    model: MODEL,
-    temperature: 0.3,
-    response_format: { type: 'json_object' },
-    messages: [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: userPrompt },
-    ],
-  });
+  const response = await withRetry(() =>
+    openai.chat.completions.create({
+      model: MODEL,
+      temperature: 0.3,
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+    })
+  );
 
   const content = response.choices[0]?.message?.content;
   if (!content) {
@@ -187,10 +214,12 @@ export async function getEmbedding(text: string): Promise<number[]> {
     throw new Error('Cannot generate an embedding for empty text.');
   }
 
-  const response = await openai.embeddings.create({
-    model: EMBEDDING_MODEL,
-    input,
-  });
+  const response = await withRetry(() =>
+    openai.embeddings.create({
+      model: EMBEDDING_MODEL,
+      input,
+    })
+  );
 
   return response.data[0].embedding;
 }

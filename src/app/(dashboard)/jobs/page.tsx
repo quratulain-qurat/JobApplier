@@ -191,7 +191,7 @@ export default function JobMatchesPage() {
   const [location, setLocation] = useState('');
   const [loading, setLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
-  const [page, setPage] = useState(0);
+  const [nextPageToken, setNextPageToken] = useState<string | undefined>(undefined);
   const [hasNextPage, setHasNextPage] = useState(false);
   const [totalResults, setTotalResults] = useState(0);
   const [hasSearched, setHasSearched] = useState(false);
@@ -221,6 +221,17 @@ export default function JobMatchesPage() {
         if (data && data.length > 0) {
           setJobs(data as Job[]);
           setHasSearched(true);
+        } else if (profile) {
+          // No saved jobs — auto-search from profile preferences
+          const desiredTitles = profile.desired_job_titles || [];
+          const autoQuery = desiredTitles.length > 0 ? desiredTitles.join(', ') : (profile.skills?.slice(0, 3)?.join(', ') || '');
+          const autoLocation = profile.preferred_countries?.length > 0 ? profile.preferred_countries[0] : 'United States';
+          if (autoQuery) {
+            setQuery(autoQuery);
+            setLocation(autoLocation);
+            // Delay to let state settle
+            setTimeout(() => handleSearch(autoQuery, autoLocation), 100);
+          }
         }
       } catch (err) {
         console.error('Error loading jobs:', err);
@@ -234,11 +245,11 @@ export default function JobMatchesPage() {
 
   /* -- Search jobs --------------------------------------------------------- */
   const handleSearch = useCallback(
-    async (searchQuery?: string, searchLocation?: string, pageNum: number = 0) => {
+    async (searchQuery?: string, searchLocation?: string, pageToken?: string) => {
       const q = searchQuery ?? query;
       if (!q.trim()) return;
 
-      if (pageNum === 0) {
+      if (!pageToken) {
         setLoading(true);
       } else {
         setLoadingMore(true);
@@ -251,7 +262,7 @@ export default function JobMatchesPage() {
           body: JSON.stringify({
             query: q,
             location: searchLocation ?? location,
-            page: pageNum,
+            nextPageToken: pageToken,
           }),
         });
 
@@ -261,7 +272,7 @@ export default function JobMatchesPage() {
 
         const data = await res.json();
 
-        if (pageNum === 0) {
+        if (!pageToken) {
           setJobs(data.jobs as Job[]);
         } else {
           setJobs([...storeJobs, ...(data.jobs as Job[])]);
@@ -269,7 +280,7 @@ export default function JobMatchesPage() {
 
         setHasNextPage(data.hasNextPage);
         setTotalResults(data.totalResults);
-        setPage(pageNum);
+        setNextPageToken(data.nextPageToken);
         setHasSearched(true);
       } catch (err) {
         console.error('Search error:', err);
@@ -295,13 +306,13 @@ export default function JobMatchesPage() {
     if (quickQuery) {
       setQuery(quickQuery);
       setLocation(quickLocation);
-      handleSearch(quickQuery, quickLocation, 0);
+      handleSearch(quickQuery, quickLocation);
     }
   };
 
   /* -- Load More ----------------------------------------------------------- */
   const handleLoadMore = () => {
-    handleSearch(undefined, undefined, page + 1);
+    handleSearch(undefined, undefined, nextPageToken);
   };
 
   /* -- Toggle bookmark ----------------------------------------------------- */
@@ -385,7 +396,7 @@ export default function JobMatchesPage() {
   /* -- Submit handler ------------------------------------------------------ */
   const onSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    handleSearch(undefined, undefined, 0);
+    handleSearch();
   };
 
   /* ------------------------------------------------------------------------ */

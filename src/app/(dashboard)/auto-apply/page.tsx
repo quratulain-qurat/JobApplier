@@ -1,10 +1,26 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import { Hand, CheckCircle, Zap, Plus, X, AlertTriangle, Save, Info } from 'lucide-react';
+import {
+  Hand,
+  CheckCircle,
+  Zap,
+  Plus,
+  X,
+  AlertTriangle,
+  Save,
+  Info,
+  Play,
+  Loader2,
+  ExternalLink,
+  Building2,
+  MapPin,
+} from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { useAppStore } from '@/lib/store';
 import toast from 'react-hot-toast';
+import type { Job } from '@/lib/types';
 
 type AutoApplyMode = 'manual' | 'approval' | 'auto';
 
@@ -17,8 +33,14 @@ interface AutoApplySettings {
   user_id?: string;
 }
 
+interface FoundJob {
+  job: Job;
+  status: 'pending' | 'applying' | 'applied' | 'skipped';
+}
+
 export default function AutoApplyPage() {
   const supabase = createClient();
+  const { profile } = useAppStore();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [settings, setSettings] = useState<AutoApplySettings>({
@@ -29,8 +51,16 @@ export default function AutoApplyPage() {
   });
   const [companyInput, setCompanyInput] = useState('');
 
+  // Auto-apply run state
+  const [running, setRunning] = useState(false);
+  const [foundJobs, setFoundJobs] = useState<FoundJob[]>([]);
+  const [runStatus, setRunStatus] = useState<string>('');
+  const [appliedCount, setAppliedCount] = useState(0);
+  const [todayApplied, setTodayApplied] = useState(0);
+
   useEffect(() => {
     loadSettings();
+    loadTodayCount();
   }, []);
 
   const loadSettings = async () => {
@@ -61,6 +91,218 @@ export default function AutoApplyPage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const loadTodayCount = async () => {
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+      const today = new Date().toISOString().split('T')[0];
+      const { data } = await supabase
+        .from('applications')
+        .select('id')
+        .eq('user_id', user.id)
+        .gte('created_at', today);
+      setTodayApplied(data?.length || 0);
+    } catch {
+      // ignore
+    }
+  };
+
+  /* ---------------------------------------------------------------- */
+  /*  Run Auto-Apply Cycle                                             */
+  /* ---------------------------------------------------------------- */
+
+  const runAutoApply = useCallback(async () => {
+    if (!profile) {
+      toast.error('Please complete your profile first');
+      return;
+    }
+
+    const desiredTitles = profile.desired_job_titles || [];
+    if (desiredTitles.length === 0) {
+      toast.error('Please add desired job titles in your profile');
+      return;
+    }
+
+    setRunning(true);
+    setFoundJobs([]);
+    setAppliedCount(0);
+    const remaining = settings.daily_limit - todayApplied;
+    if (remaining <= 0) {
+      toast.error('Daily application limit reached');
+      setRunning(false);
+      return;
+    }
+
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error('Not authenticated');
+
+      // 1. Search for jobs matching preferences
+      setRunStatus('Searching for matching jobs...');
+      const searchQuery = desiredTitles.join(', ');
+      const searchLocation = profile.preferred_countries?.length
+        ? profile.preferred_countries[0]
+        : 'United States';
+
+      const res = await fetch('/api/jobs/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: searchQuery, location: searchLocation }),
+      });
+
+      if (!res.ok) throw new Error('Job search failed');
+      const searchData = await res.json();
+      const jobs: Job[] = searchData.jobs || [];
+
+      if (jobs.length === 0) {
+        setRunStatus('No matching jobs found');
+        setRunning(false);
+        return;
+      }
+
+      // 2. Filter out excluded companies
+      const excluded = new Set(settings.excluded_companies.map((c) => c.toLowerCase()));
+      const filteredJobs = jobs.filter(
+        (j) => !j.company || !excluded.has(j.company.toLowerCase())
+      );
+
+      // 3. Check which jobs are already applied to
+      const { data: existingApps } = await supabase
+        .from('applications')
+        .select('job_id')
+        .eq('user_id', user.id);
+      const appliedJobIds = new Set((existingApps || []).map((a: { job_id: string }) => a.job_id));
+
+      const newJobs = filteredJobs.filter((j) => !appliedJobIds.has(j.id));
+      const jobsToApply = newJobs.slice(0, remaining);
+
+      if (jobsToApply.length === 0) {
+        setRunStatus('All found jobs have already been applied to');
+        setRunning(false);
+        return;
+      }
+
+      // 4. Initialize found jobs display
+      const initialFound: FoundJob[] = jobsToApply.map((j) => ({
+        job: j,
+        status: settings.mode === 'auto' ? 'pending' : 'pending',
+      }));
+      setFoundJobs(initialFound);
+
+      if (settings.mode === 'auto') {
+        // Auto mode: apply to all immediately
+        setRunStatus(`Applying to ${jobsToApply.length} jobs...`);
+        let count = 0;
+
+        for (let i = 0; i < jobsToApply.length; i++) {
+          const job = jobsToApply[i];
+          setFoundJobs((prev) =>
+            prev.map((f, idx) => (idx === i ? { ...f, status: 'applying' } : f))
+          );
+
+          // Save the job first
+          await supabase.from('jobs').upsert({
+            id: job.id,
+            user_id: user.id,
+            title: job.title,
+            company: job.company,
+            location: job.location,
+            description: job.description,
+            salary_range: job.salary_range,
+            job_url: job.job_url,
+            source: job.source || 'other',
+            relevance_score: job.relevance_score || 0,
+            is_saved: true,
+          });
+
+          // Create application record
+          await supabase.from('applications').insert({
+            user_id: user.id,
+            job_id: job.id,
+            status: 'applied',
+            applied_at: new Date().toISOString(),
+            notes: 'Auto-applied by AI agent',
+            timeline: [{ date: new Date().toISOString(), status: 'applied', note: 'Auto-applied' }],
+          });
+
+          count++;
+          setAppliedCount(count);
+          setFoundJobs((prev) =>
+            prev.map((f, idx) => (idx === i ? { ...f, status: 'applied' } : f))
+          );
+        }
+
+        setRunStatus(`Successfully applied to ${count} jobs!`);
+        setTodayApplied((prev) => prev + count);
+        toast.success(`Auto-applied to ${count} jobs`);
+      } else {
+        // Approval mode: show jobs for review, mark as pending
+        setRunStatus(`Found ${jobsToApply.length} matching jobs for review`);
+      }
+    } catch (err) {
+      console.error('Auto-apply error:', err);
+      setRunStatus('Auto-apply failed. Please try again.');
+      toast.error('Auto-apply failed');
+    } finally {
+      setRunning(false);
+    }
+  }, [profile, settings, todayApplied, supabase]);
+
+  const approveJob = async (index: number) => {
+    const found = foundJobs[index];
+    if (!found || found.status !== 'pending') return;
+
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+
+      setFoundJobs((prev) =>
+        prev.map((f, i) => (i === index ? { ...f, status: 'applying' } : f))
+      );
+
+      await supabase.from('jobs').upsert({
+        id: found.job.id,
+        user_id: user.id,
+        title: found.job.title,
+        company: found.job.company,
+        location: found.job.location,
+        description: found.job.description,
+        salary_range: found.job.salary_range,
+        job_url: found.job.job_url,
+        source: found.job.source || 'other',
+        relevance_score: found.job.relevance_score || 0,
+        is_saved: true,
+      });
+
+      await supabase.from('applications').insert({
+        user_id: user.id,
+        job_id: found.job.id,
+        status: 'applied',
+        applied_at: new Date().toISOString(),
+        notes: 'Approved and applied via AI agent',
+        timeline: [{ date: new Date().toISOString(), status: 'applied', note: 'Approved by user' }],
+      });
+
+      setFoundJobs((prev) =>
+        prev.map((f, i) => (i === index ? { ...f, status: 'applied' } : f))
+      );
+      setAppliedCount((c) => c + 1);
+      setTodayApplied((c) => c + 1);
+      toast.success(`Applied to ${found.job.title}`);
+    } catch {
+      toast.error('Failed to apply');
+      setFoundJobs((prev) =>
+        prev.map((f, i) => (i === index ? { ...f, status: 'pending' } : f))
+      );
+    }
+  };
+
+  const skipJob = (index: number) => {
+    setFoundJobs((prev) =>
+      prev.map((f, i) => (i === index ? { ...f, status: 'skipped' } : f))
+    );
   };
 
   const handleSave = async () => {
@@ -349,6 +591,144 @@ export default function AutoApplyPage() {
                   <X className="h-4 w-4" />
                 </button>
               </motion.div>
+            ))}
+          </div>
+        )}
+      </motion.div>
+
+      {/* Run Auto-Apply Section */}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.35 }}
+        className="glass-card p-6 mb-6"
+      >
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h2 className="text-xl font-semibold text-gray-900 dark:text-white">
+              Run Auto-Apply
+            </h2>
+            <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
+              {todayApplied} of {settings.daily_limit} daily applications used
+            </p>
+          </div>
+          <motion.button
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.98 }}
+            onClick={runAutoApply}
+            disabled={running || settings.mode === 'manual'}
+            className="px-5 py-2.5 bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white rounded-lg flex items-center gap-2 font-medium transition-colors"
+          >
+            {running ? (
+              <>
+                <Loader2 className="h-5 w-5 animate-spin" />
+                Running...
+              </>
+            ) : (
+              <>
+                <Play className="h-5 w-5" />
+                Run Now
+              </>
+            )}
+          </motion.button>
+        </div>
+
+        {/* Progress bar */}
+        {todayApplied > 0 && (
+          <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2 mb-4">
+            <div
+              className="bg-blue-600 h-2 rounded-full transition-all"
+              style={{ width: `${Math.min(100, (todayApplied / settings.daily_limit) * 100)}%` }}
+            />
+          </div>
+        )}
+
+        {settings.mode === 'manual' && (
+          <p className="text-sm text-yellow-600 dark:text-yellow-400">
+            Switch to &quot;Approval Required&quot; or &quot;Fully Automatic&quot; mode to use auto-apply.
+          </p>
+        )}
+
+        {runStatus && (
+          <p className="text-sm text-gray-600 dark:text-gray-400 mt-2">{runStatus}</p>
+        )}
+
+        {/* Found Jobs List */}
+        {foundJobs.length > 0 && (
+          <div className="mt-4 space-y-3">
+            {foundJobs.map((found, idx) => (
+              <div
+                key={found.job.id}
+                className={`p-4 rounded-lg border ${
+                  found.status === 'applied'
+                    ? 'border-green-200 bg-green-50 dark:border-green-800 dark:bg-green-900/20'
+                    : found.status === 'skipped'
+                    ? 'border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-800/50 opacity-60'
+                    : 'border-gray-200 dark:border-gray-700'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div className="flex-1 min-w-0">
+                    <h4 className="font-medium text-gray-900 dark:text-white truncate">
+                      {found.job.title}
+                    </h4>
+                    <div className="flex items-center gap-3 mt-1 text-sm text-gray-600 dark:text-gray-400">
+                      {found.job.company && (
+                        <span className="flex items-center gap-1">
+                          <Building2 className="h-3.5 w-3.5" />
+                          {found.job.company}
+                        </span>
+                      )}
+                      {found.job.location && (
+                        <span className="flex items-center gap-1">
+                          <MapPin className="h-3.5 w-3.5" />
+                          {found.job.location}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    {found.status === 'pending' && settings.mode === 'approval' && (
+                      <>
+                        <button
+                          onClick={() => approveJob(idx)}
+                          className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm rounded-lg transition-colors"
+                        >
+                          Apply
+                        </button>
+                        <button
+                          onClick={() => skipJob(idx)}
+                          className="px-3 py-1.5 bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 text-sm rounded-lg transition-colors"
+                        >
+                          Skip
+                        </button>
+                      </>
+                    )}
+                    {found.status === 'applying' && (
+                      <Loader2 className="h-5 w-5 text-blue-500 animate-spin" />
+                    )}
+                    {found.status === 'applied' && (
+                      <span className="flex items-center gap-1 text-green-600 dark:text-green-400 text-sm font-medium">
+                        <CheckCircle className="h-4 w-4" />
+                        Applied
+                      </span>
+                    )}
+                    {found.status === 'skipped' && (
+                      <span className="text-gray-500 text-sm">Skipped</span>
+                    )}
+                    {found.job.job_url && (
+                      <a
+                        href={found.job.job_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-gray-400 hover:text-blue-500 transition-colors"
+                      >
+                        <ExternalLink className="h-4 w-4" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              </div>
             ))}
           </div>
         )}

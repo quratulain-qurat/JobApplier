@@ -9,13 +9,13 @@ export async function POST(request: NextRequest) {
     const user = await getServerUser();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const { query, location, page = 0 } = await request.json();
+    const { query, location, nextPageToken } = await request.json();
 
     // Get user profile for skill matching
     const profileSnap = await adminDb.collection('profiles').doc(user.uid).get();
     const profile = profileSnap.data() as Record<string, any> | undefined;  // eslint-disable-line @typescript-eslint/no-explicit-any
 
-    const results = await searchJobs(query, location || 'United States', page);
+    const results = await searchJobs(query, location || 'United States', nextPageToken);
 
     // Calculate relevance scores and save to DB
     const jobsWithScores = results.jobs.map((job) => {
@@ -63,6 +63,7 @@ export async function POST(request: NextRequest) {
       jobs: savedJobs.length > 0 ? savedJobs : jobsWithScores,
       hasNextPage: results.hasNextPage,
       totalResults: results.totalResults,
+      nextPageToken: results.nextPageToken,
     });
   } catch (error) {
     console.error('Job search error:', error);

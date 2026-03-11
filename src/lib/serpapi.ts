@@ -20,19 +20,20 @@ export interface JobSearchResponse {
   jobs: JobResult[];
   hasNextPage: boolean;
   totalResults: number;
+  nextPageToken?: string;
 }
 
 /**
  * Search for jobs using the SerpAPI Google Jobs engine.
  *
- * @param query    - Search query, e.g. "Software Engineer"
- * @param location - Location filter, e.g. "New York, NY"
- * @param page     - 0-indexed page number (each page = 10 results)
+ * @param query          - Search query, e.g. "Software Engineer"
+ * @param location       - Location filter, e.g. "New York, NY"
+ * @param nextPageToken  - Token for pagination (returned from previous search)
  */
 export async function searchJobs(
   query: string,
   location: string,
-  page: number = 0
+  nextPageToken?: string
 ): Promise<JobSearchResponse> {
   const apiKey = process.env.SERPAPI_KEY;
   if (!apiKey) {
@@ -44,8 +45,11 @@ export async function searchJobs(
     q: query,
     location,
     api_key: apiKey,
-    start: String(page * 10),
   });
+
+  if (nextPageToken) {
+    params.set('next_page_token', nextPageToken);
+  }
 
   const response = await fetch(`${SERPAPI_BASE_URL}?${params.toString()}`);
 
@@ -98,11 +102,13 @@ export async function searchJobs(
   });
 
   // SerpAPI signals more results via the serpapi_pagination object.
-  const hasNextPage = Boolean(data.serpapi_pagination?.next);
+  const paginationToken = data.serpapi_pagination?.next_page_token as string | undefined;
+  const hasNextPage = Boolean(paginationToken);
 
   return {
     jobs,
     hasNextPage,
-    totalResults: jobs.length + page * 10, // SerpAPI doesn't provide a total count; estimate.
+    totalResults: jobs.length + (nextPageToken ? 10 : 0), // estimate
+    nextPageToken: paginationToken,
   };
 }
