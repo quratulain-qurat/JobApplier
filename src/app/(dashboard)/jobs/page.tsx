@@ -600,6 +600,9 @@ export default function JobMatchesPage() {
     setSavingIds((prev) => new Set(prev).add(job.id));
 
     try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+
       const newSaved = !job.is_saved;
       const { error } = await supabase
         .from('jobs')
@@ -608,6 +611,37 @@ export default function JobMatchesPage() {
 
       if (!error) {
         updateJob(job.id, { is_saved: newSaved });
+
+        if (newSaved) {
+          // Create a "saved" application record
+          const { data: existing } = await supabase
+            .from('applications')
+            .select('id')
+            .eq('user_id', user.id)
+            .eq('job_id', job.id)
+            .maybeSingle();
+
+          if (!existing) {
+            await supabase.from('applications').insert({
+              user_id: user.id,
+              job_id: job.id,
+              status: 'saved',
+              timeline: [{ date: new Date().toISOString(), status: 'saved', note: 'Job saved' }],
+            });
+          }
+        } else {
+          // Remove the application if it's still in "saved" status
+          const { data: existing } = await supabase
+            .from('applications')
+            .select('id, status')
+            .eq('user_id', user.id)
+            .eq('job_id', job.id)
+            .maybeSingle();
+
+          if (existing && existing.status === 'saved') {
+            await supabase.from('applications').delete().eq('id', existing.id);
+          }
+        }
       }
     } catch (err) {
       console.error('Error toggling save:', err);
